@@ -72,8 +72,8 @@ function App() {
 
   return (
     <Router>
-      <div className="min-h-screen font-sans antialiased flex justify-center items-center p-4 text-white">
-        <main className="w-full max-w-[400px] h-[850px] bg-appBlack rounded-[3rem] border-[6px] border-gray-900 overflow-hidden relative shadow-2xl flex flex-col">
+      <div className="font-sans antialiased flex justify-center items-center h-[100dvh] sm:min-h-screen sm:p-4 sm:bg-[#111] text-white">
+        <main className="w-full h-full bg-appBlack overflow-hidden relative flex flex-col sm:max-w-[400px] sm:max-h-[850px] sm:h-full sm:rounded-[3rem] sm:border-[6px] sm:border-gray-900 sm:shadow-2xl">
           
           {/* Minimal Top Header */}
           {session && hasProfile && (

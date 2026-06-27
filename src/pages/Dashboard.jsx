@@ -6,7 +6,7 @@ export default function Dashboard() {
   const [liveData, setLiveData] = useState({
     protocolName: '---',
     targetsPending: 0,
-    hasExercises: false, // Added to track if the day is empty
+    hasExercises: false,
     calories: 0,
     velocity: 0,
     sleep: '--',
@@ -18,6 +18,7 @@ export default function Dashboard() {
   const [customText, setCustomText] = useState('STAY RELENTLESS.');
   const [customImages, setCustomImages] = useState([]);
   const [currentImgIndex, setCurrentImgIndex] = useState(0);
+  const [deferredPrompt, setDeferredPrompt] = useState(null);
 
   const PERMANENT_WIDGETS = ['protocol', 'fuel', 'streak'];
   const OPTIONAL_WIDGETS = ['motivation', 'sleep', 'weight'];
@@ -37,6 +38,13 @@ export default function Dashboard() {
     if (savedLayout) setLayout(JSON.parse(savedLayout));
     if (savedText) setCustomText(savedText);
     if (savedImages) setCustomImages(JSON.parse(savedImages));
+
+    // PWA Event Listener setup
+    const handleInstallPrompt = (e) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handleInstallPrompt);
 
     // 2. Fetch Real-Time Live Data
     const todayDateString = new Date().toISOString().split('T')[0];
@@ -59,27 +67,29 @@ export default function Dashboard() {
     const weightHistory = JSON.parse(localStorage.getItem('icelog_weight_history') || '[]');
     const latestWeight = weightHistory.length > 0 ? weightHistory[0].value : '--';
 
-    // Protocol (Fixed Logic)
+    // Protocol
     const exercises = JSON.parse(localStorage.getItem('icelog_exercises') || '[]');
     const dayNames = JSON.parse(localStorage.getItem('icelog_day_names') || '{}');
     const todayExercises = exercises.filter(ex => ex.day === currentDay);
     
     let pending = 0;
     todayExercises.forEach(ex => {
-      // If completedSets doesn't exist yet, assume all sets are pending
       pending += ex.completedSets?.filter(s => s === false).length ?? ex.sets;
     });
 
     setLiveData({
       protocolName: dayNames[currentDay] || currentDay,
       targetsPending: pending,
-      hasExercises: todayExercises.length > 0, // strict boolean check
+      hasExercises: todayExercises.length > 0,
       calories: todayCalories,
       velocity: todayVelocity,
       sleep: todaySleep > 0 ? todaySleep.toFixed(1) : '--',
       weight: latestWeight
     });
 
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleInstallPrompt);
+    };
   }, []);
 
   // --- CAROUSEL LOGIC ---
@@ -118,6 +128,14 @@ export default function Dashboard() {
     if (text.length <= 25) { 
       setCustomText(text);
       localStorage.setItem('icelog_motivation_text', text);
+    }
+  };
+
+  const handleInstall = () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+    } else {
+      alert("To install on iOS: Tap Share -> Add to Home Screen.");
     }
   };
 
@@ -274,9 +292,14 @@ export default function Dashboard() {
     <div className="flex flex-col h-full px-4 py-6 overflow-y-auto no-scrollbar gap-6 pb-32 relative">
       <div className="flex justify-between items-center px-2">
         <h2 className="text-3xl font-medium tracking-tight text-white">Overview</h2>
-        <button onClick={() => setIsEditing(!isEditing)} className={`w-10 h-10 rounded-full flex items-center justify-center transition-all shadow-lg ${isEditing ? 'bg-neonBlue text-white scale-110 shadow-[0_0_15px_rgba(30,58,138,0.5)]' : 'bg-cardBlack border border-white/10 text-white/50 hover:text-white'}`}>
-          {isEditing ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 6L9 17l-5-5"/></svg> : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>}
-        </button>
+        <div className="flex gap-3 items-center">
+          {deferredPrompt && (
+            <button onClick={handleInstall} className="text-neonBlue font-bold text-[10px] uppercase tracking-widest">INSTALL</button>
+          )}
+          <button onClick={() => setIsEditing(!isEditing)} className={`w-10 h-10 rounded-full flex items-center justify-center transition-all shadow-lg ${isEditing ? 'bg-neonBlue text-white scale-110 shadow-[0_0_15px_rgba(30,58,138,0.5)]' : 'bg-cardBlack border border-white/10 text-white/50 hover:text-white'}`}>
+            {isEditing ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 6L9 17l-5-5"/></svg> : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>}
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4 auto-rows-min">
