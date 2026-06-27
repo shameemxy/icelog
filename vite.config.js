@@ -1,10 +1,12 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import tailwindcss from '@tailwindcss/vite' // REQUIRED IMPORT
 
 export default defineConfig({
   plugins: [
     react(),
+    tailwindcss(), // REQUIRED PLUGIN
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
@@ -14,7 +16,7 @@ export default defineConfig({
         description: 'Fitness Intelligence System',
         theme_color: '#000000',
         background_color: '#111111',
-        display: 'standalone', // This hides the browser URL bar
+        display: 'standalone',
         orientation: 'portrait',
         icons: [
           {
@@ -31,5 +33,8 @@ export default defineConfig({
         ]
       }
     })
-  ]
+  ],
+  build: {
+    cssMinify: true // You can re-enable this now that Tailwind is properly integrated
+  }
 })
