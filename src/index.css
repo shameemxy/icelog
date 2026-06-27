@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Inter', sans-serif;
+  --font-dot: 'DotGothic16', sans-serif;
+
+  --color-appBlack: #000000;
+  --color-cardBlack: #0a0a0a;
+  --color-neonPink: #d946ef;
+  --color-neonPurple: #701a75;
+  --color-neonBlue: #1e3a8a;
+  --color-neonOrange: #ea580c;
+  --color-neonRed: #991b1b;
+}
+
+@utility bg-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.15) 1.5px, transparent 1.5px);
+  background-size: 14px 14px;
+}
+
+@utility arcs-bg {
+  background-image: 
+    radial-gradient(circle at 30% 100%, transparent 40px, rgba(255,255,255,0.1) 41px, transparent 42px),
+    radial-gradient(circle at 70% 100%, transparent 60px, rgba(255,255,255,0.1) 61px, transparent 62px);
+}
+
+body {
+  background-color: #111;
+}
+
+/* Custom App Scrollbar */
+::-webkit-scrollbar {
+  width: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* Hide scrollbar entirely for specific clean elements */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
