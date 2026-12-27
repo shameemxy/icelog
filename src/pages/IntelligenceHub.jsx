@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { api } from '../api';
 
 export default function IntelligenceHub() {
   const [messages, setMessages] = useState([
@@ -9,6 +9,11 @@ export default function IntelligenceHub() {
   const [isTyping, setIsTyping] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const chatEndRef = useRef(null);
+  const [notConfigured, setNotConfigured] = useState(false);
+
+  useEffect(() => {
+    api('/api/ai').then((data) => setNotConfigured(!data.configured)).catch(() => {});
+  }, []);
 
   // Auto-scroll chat
   useEffect(() => {
@@ -17,21 +22,13 @@ export default function IntelligenceHub() {
 
   // --- DATA COMPILATION FOR GEMINI CONTEXT ---
   const compileUserContext = () => {
-    const diet = localStorage.getItem('icelog_diet_history') || '[]';
-    const workouts = localStorage.getItem('icelog_exercises') || '[]';
-    const weight = localStorage.getItem('icelog_weight_history') || '[]';
-    const sleep = localStorage.getItem('icelog_sleep_history') || '[]';
-    
-    return `
-      System Context: You are the icelog AI, a relentless, highly tactical fitness intelligence agent. 
-      The user's live data is as follows:
-      Diet Logs: ${diet}
-      Workout Protocols: ${workouts}
-      Weight Logs: ${weight}
-      Sleep Logs: ${sleep}
-      
-      Instructions: Provide brief, sharp, highly optimized advice based on the provided live data. Do not use markdown formatting like asterisks or hashtags. Keep it tactical.
-    `;
+    const recent = (key) => JSON.parse(localStorage.getItem(key) || '[]').slice(-30);
+    return {
+      diet: recent('icelog_diet_history'),
+      workouts: recent('icelog_exercises'),
+      weight: recent('icelog_weight_history'),
+      sleep: recent('icelog_sleep_history')
+    };
   };
 
   const handleSend = async () => {
@@ -43,24 +40,15 @@ export default function IntelligenceHub() {
     setIsTyping(true);
 
     try {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-      if (!apiKey) throw new Error("Gemini API key is missing.");
-
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({ model: "gemini-3.6-flash" });
-      
-      const context = compileUserContext();
-      const prompt = `${context}\n\nUser Query: ${userMessage.text}`;
-      
-      const result = await model.generateContent(prompt);
-      const aiText = result.response.text();
-      
-      setMessages(prev => [...prev, { role: 'ai', text: aiText }]);
+      const data = await api('/api/ai', {
+        method: 'POST',
+        body: { task: 'chat', message: userMessage.text, context: compileUserContext() }
+      });
+      setMessages(prev => [...prev, { role: 'ai', text: data.text }]);
     } catch (error) {
-      console.error("AI Error:", error);
-      setMessages(prev => [...prev, { role: 'ai', text: 'CONNECTION ERROR: Check API Key Configuration.' }]);
+      setMessages(prev => [...prev, { role: 'ai', text: error.message }]);
     }
-    
+
     setIsTyping(false);
   };
 
@@ -122,6 +110,10 @@ export default function IntelligenceHub() {
           )}
         </div>
       </div>
+
+      {notConfigured && (
+        <p className="text-neonOrange text-sm text-center mb-4 px-2 font-medium">AI is not configured on this server yet.</p>
+      )}
 
       {/* Chat Area */}
       <div className="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-4 px-2">

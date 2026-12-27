@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
-import { supabase } from './supabaseClient';
+import { authClient } from './auth';
+import { api } from './api';
 import Auth from './pages/Auth';
 import Onboarding from './pages/Onboarding';
 import Dashboard from './pages/Dashboard';
@@ -40,35 +41,41 @@ const BottomNav = () => {
   );
 };
 
+// Who is signed in and whether onboarding is done.
+async function loadAccount() {
+  const { data } = await authClient.getSession();
+  if (!data?.user) return { user: null };
+  try {
+    const { profile } = await api('/api/profile');
+    return { user: data.user, hasProfile: Boolean(profile) };
+  } catch (error) {
+    if (error.status === 401) return { user: null };
+    throw error;
+  }
+}
+
 function App() {
-  const [session, setSession] = useState(null);
-  const [hasProfile, setHasProfile] = useState(null); 
-  const [loading, setLoading] = useState(true);
+  const [account, setAccount] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
-  useEffect(() => {
-    const checkSessionAndProfile = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      setSession(session);
-      if (session) {
-        const { data } = await supabase.from('users').select('id').eq('id', session.user.id).maybeSingle();
-        setHasProfile(!!data);
-      }
-      setLoading(false);
-    };
-    checkSessionAndProfile();
+  const refresh = () =>
+    loadAccount()
+      .then((next) => { setAccount(next); setLoadError(''); })
+      .catch((error) => setLoadError(error.message));
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      if (session) {
-        supabase.from('users').select('id').eq('id', session.user.id).maybeSingle().then(({data}) => setHasProfile(!!data));
-      } else {
-        setHasProfile(false);
-      }
-    });
-    return () => subscription.unsubscribe();
-  }, []);
+  useEffect(() => { refresh(); }, []);
 
-  if (loading) return <div className="min-h-screen bg-[#111] flex items-center justify-center text-white font-dot text-xl">LOADING SYSTEM...</div>;
+  if (loadError) return (
+    <div className="min-h-screen bg-[#111] flex flex-col items-center justify-center gap-6 px-8 text-center text-white">
+      <p className="text-neonOrange text-sm font-medium">{loadError}</p>
+      <button onClick={async () => { await authClient.signOut().catch(() => {}); window.location.href = '/'; }}
+        className="bg-white/10 hover:bg-white/20 font-semibold px-6 py-3 rounded-2xl">Log Out</button>
+    </div>
+  );
+
+  if (!account) return <div className="min-h-screen bg-[#111] flex items-center justify-center text-white font-dot text-xl">LOADING SYSTEM...</div>;
+
+  const { user: session, hasProfile } = account;
 
   return (
     <Router>
@@ -88,7 +95,7 @@ function App() {
           {/* Dynamic Routing */}
           <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar relative">
             {!session ? (
-              <Auth />
+              <Auth onSignedIn={refresh} />
             ) : !hasProfile ? (
               <Routes><Route path="*" element={<Onboarding />} /></Routes>
             ) : (

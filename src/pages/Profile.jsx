@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '../supabaseClient';
+import { authClient } from '../auth';
+import { api } from '../api';
 
 export default function Profile() {
   const [loading, setLoading] = useState(true);
-  const [userId, setUserId] = useState(null);
 
   // Granular Edit States
   const [editSections, setEditSections] = useState({ identity: false, schedule: false, health: false, sleep: false, security: false });
@@ -29,7 +29,8 @@ export default function Profile() {
   const [sleepEnd, setSleepEnd] = useState('07:00');
 
   // Security State
-  const [newEmail, setNewEmail] = useState('');
+  const [email, setEmail] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
 
   useEffect(() => {
@@ -37,11 +38,10 @@ export default function Profile() {
   }, []);
 
   const fetchUserProfile = async () => {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session) {
-      setUserId(session.user.id);
-      setNewEmail(session.user.email);
-      const { data } = await supabase.from('users').select('*').eq('id', session.user.id).single();
+    try {
+      const { data: session } = await authClient.getSession();
+      setEmail(session?.user?.email || '');
+      const { profile: data } = await api('/api/profile');
       if (data) {
         setFullName(data.full_name || '');
         setAge(data.age || 20);
@@ -60,6 +60,8 @@ export default function Profile() {
         }
         setSelectedInjuries(standardInjuries);
       }
+    } catch (error) {
+      alert("Error loading profile: " + error.message);
     }
     setLoading(false);
   };
@@ -77,20 +79,26 @@ export default function Profile() {
 
     const healthDNA = { primary_goal: goal, dietary_preference: diet, medical_context: finalInjuries, rest_days: restDays };
     
-    await supabase.from('users').update({ full_name: fullName, age, height_cm: height, health_dna: healthDNA }).eq('id', userId);
-    toggleEdit(section);
+    try {
+      await api('/api/profile', { method: 'PATCH', body: { full_name: fullName, age, height_cm: height, health_dna: healthDNA } });
+      toggleEdit(section);
+    } catch (error) {
+      alert("Error saving profile: " + error.message);
+    }
   };
 
   const handleUpdateSecurity = async () => {
-    const updates = {};
-    if (newEmail) updates.email = newEmail;
-    if (newPassword) updates.password = newPassword;
-    
-    const { error } = await supabase.auth.updateUser(updates);
-    if (error) alert("Error updating security: " + error.message);
-    else alert("Security credentials updated. (Email changes require verification).");
-    toggleEdit('security');
-    setNewPassword(''); // Clear password field
+    if (!currentPassword || !newPassword) return alert("Enter your current password and a new one.");
+    try {
+      const { error } = await authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true });
+      if (error) throw new Error(error.message);
+      alert("Password updated.");
+      toggleEdit('security');
+      setCurrentPassword('');
+      setNewPassword('');
+    } catch (error) {
+      alert("Error updating password: " + error.message);
+    }
   };
 
   const toggleRestDay = (day) => {
@@ -107,7 +115,7 @@ export default function Profile() {
   };
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    await authClient.signOut();
     window.location.href = '/'; 
   };
 
@@ -236,17 +244,25 @@ export default function Profile() {
         <div className="flex flex-col gap-4">
           <div className="flex flex-col">
             <label className="text-[10px] text-white/40 uppercase tracking-wider block mb-1">Email Address</label>
-            <input type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} disabled={!editSections.security}
+            <input type="email" value={email} disabled
               className="bg-black/30 border border-white/5 rounded-xl px-3 py-3 text-white outline-none disabled:opacity-70 text-sm" />
+            {editSections.security && <span className="text-[10px] text-white/40 mt-1">Email cannot be changed.</span>}
           </div>
           {editSections.security && (
             <div className="flex flex-col">
-              <label className="text-[10px] text-white/40 uppercase tracking-wider block mb-1">New Password (Optional)</label>
-              <input type="password" placeholder="Leave blank to keep current" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
+              <label className="text-[10px] text-white/40 uppercase tracking-wider block mb-1">Current Password</label>
+              <input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)}
+                className="bg-black/30 border border-white/5 rounded-xl px-3 py-3 text-white outline-none focus:border-neonRed transition-colors text-sm" />
+            </div>
+          )}
+          {editSections.security && (
+            <div className="flex flex-col">
+              <label className="text-[10px] text-white/40 uppercase tracking-wider block mb-1">New Password</label>
+              <input type="password" placeholder="At least 8 characters" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
                 className="bg-black/30 border border-white/5 rounded-xl px-3 py-3 text-white outline-none focus:border-neonRed transition-colors text-sm placeholder-white/20" />
             </div>
           )}
-          {editSections.security && <button onClick={handleUpdateSecurity} className="mt-2 w-full py-3 bg-neonRed/20 text-neonRed border border-neonRed/50 rounded-xl text-sm font-bold hover:bg-neonRed hover:text-white transition-colors">Update Credentials</button>}
+          {editSections.security && <button onClick={handleUpdateSecurity} className="mt-2 w-full py-3 bg-neonRed/20 text-neonRed border border-neonRed/50 rounded-xl text-sm font-bold hover:bg-neonRed hover:text-white transition-colors">Update Password</button>}
         </div>
       </div>
 

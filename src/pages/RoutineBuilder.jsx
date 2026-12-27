@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '../supabaseClient';
+import { api } from '../api';
 
 export default function RoutineBuilder() {
   const [loading, setLoading] = useState(true);
@@ -34,11 +34,12 @@ export default function RoutineBuilder() {
   // --- INITIALIZATION & PERSISTENCE ---
   useEffect(() => {
     const loadSystemData = async () => {
-      // 1. Fetch Rest Days from Supabase
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
-        const { data } = await supabase.from('users').select('health_dna').eq('id', session.user.id).single();
-        if (data?.health_dna?.rest_days) setRestDays(data.health_dna.rest_days);
+      // 1. Fetch Rest Days from the profile (the local routine still loads if this fails)
+      try {
+        const { profile } = await api('/api/profile');
+        if (profile?.health_dna?.rest_days) setRestDays(profile.health_dna.rest_days);
+      } catch (error) {
+        console.error(error.message);
       }
 
       // 2. Load Routine Data from Local Storage (Survives Refresh)
