@@ -29,3 +29,6 @@ dist-ssr
 .neon
 .vercel
 !.env.example
+
+# Local run guide with demo logins
+HowToRun.md
