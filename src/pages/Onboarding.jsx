@@ -1,12 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { supabase } from '../supabaseClient';
+import { api } from '../api';
 
 export default function Onboarding() {
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
-  const [userId, setUserId] = useState(null);
 
   // Form State
   const [fullName, setFullName] = useState('');
@@ -19,12 +18,6 @@ export default function Onboarding() {
   const [selectedInjuries, setSelectedInjuries] = useState([]);
 
   const injuryOptions = ['None', 'Lower Back', 'Knees', 'Shoulders', 'Wrists', 'Asthma'];
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) setUserId(session.user.id);
-    });
-  }, []);
 
   const toggleInjury = (injury) => {
     if (injury === 'None') {
@@ -41,7 +34,6 @@ export default function Onboarding() {
   };
 
   const handleSaveProfile = async () => {
-    if (!userId) return;
     setLoading(true);
 
     const healthDNA = {
@@ -53,24 +45,22 @@ export default function Onboarding() {
 
     const initialWeightLog = weight ? [{ date: new Date().toISOString(), weight: parseFloat(weight) }] : [];
 
-    const { error } = await supabase
-      .from('users')
-      .upsert({
-        id: userId,
-        full_name: fullName,
-        age: parseInt(age),
-        height_cm: parseInt(height),
-        health_dna: healthDNA,
-        body_weight_log: initialWeightLog
+    try {
+      await api('/api/profile', {
+        method: 'PUT',
+        body: {
+          full_name: fullName,
+          age: parseInt(age),
+          height_cm: parseInt(height),
+          health_dna: healthDNA,
+          body_weight_log: initialWeightLog
+        }
       });
-
-    setLoading(false);
-
-    if (error) {
-      alert("Error saving profile: " + error.message);
-    } else {
       navigate('/');
-      window.location.reload(); 
+      window.location.reload();
+    } catch (error) {
+      setLoading(false);
+      alert("Error saving profile: " + error.message);
     }
   };
 

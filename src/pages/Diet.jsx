@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { api } from '../api';
 
 export default function Diet() {
   // --- STATES ---
@@ -81,27 +81,13 @@ export default function Diet() {
     setIsAnalyzing(true);
     
     try {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-      if (!apiKey) throw new Error("Gemini API key is missing from .env");
-
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-      
-      const prompt = `Analyze this food: "${details}". Estimate calories and protein in grams. Return ONLY a valid, raw JSON object exactly like this: {"calories": 400, "protein": 30}. Do not include markdown formatting, backticks, or any other text.`;
-      
-      const result = await model.generateContent(prompt);
-      const responseText = result.response.text().replace(/```json/g, '').replace(/```/g, '').trim();
-      
-      const data = JSON.parse(responseText);
-      
-      if (data.calories !== undefined) setCalories(data.calories.toString());
-      if (data.protein !== undefined) setProtein(data.protein.toString());
-      
+      const data = await api('/api/ai', { method: 'POST', body: { task: 'meal', details } });
+      setCalories(data.calories.toString());
+      setProtein(data.protein.toString());
     } catch (error) {
-      console.error("AI Analysis failed", error);
-      alert("AI Analysis failed. Please check your API key or enter manually.");
+      alert(error.message + " You can still enter the numbers manually.");
     }
-    
+
     setIsAnalyzing(false);
   };
 

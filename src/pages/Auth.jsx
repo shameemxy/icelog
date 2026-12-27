@@ -1,28 +1,48 @@
 import { useState } from 'react';
-import { supabase } from '../supabaseClient';
+import { authClient } from '../auth';
+import Turnstile from '../components/Turnstile';
 
-export default function Auth() {
+const SITE_KEY = import.meta.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+
+export default function Auth({ onSignedIn }) {
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileRound, setTurnstileRound] = useState(0);
+
   const handleAuth = async (type) => {
+    if (type === 'signup' && SITE_KEY && !turnstileToken) {
+      setErrorMsg('Please complete the human check first.');
+      return;
+    }
     setLoading(true);
     setErrorMsg('');
-    
-    let error;
-    if (type === 'signup') {
-      const { error: signUpError } = await supabase.auth.signUp({ email, password });
-      error = signUpError;
-      if (!error) setErrorMsg('Success! Check your email for the confirmation link.');
-    } else {
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-      error = signInError;
+
+    try {
+      const { data, error } = type === 'signup'
+        ? await authClient.signUp.email({ email, password, name: email.split('@')[0], turnstileToken })
+        : await authClient.signIn.email({ email, password });
+
+      if (error) throw new Error(error.message || 'Request failed. Please try again.');
+      if (type === 'signup' && !data?.token) {
+        setErrorMsg('Account created. Verify your email, then log in.');
+      } else {
+        await onSignedIn();
+        return;
+      }
+    } catch (error) {
+      setErrorMsg(error.message);
     }
 
-    if (error) setErrorMsg(error.message);
+    // A human-check token works once, so ask for a new one.
+    if (type === 'signup') {
+      setTurnstileToken('');
+      setTurnstileRound((round) => round + 1);
+    }
     setLoading(false);
   };
 
@@ -66,6 +86,8 @@ export default function Auth() {
         </div>
         
         {errorMsg && <p className="text-neonOrange text-sm text-center mt-2 font-medium">{errorMsg}</p>}
+
+        {SITE_KEY && <Turnstile key={turnstileRound} siteKey={SITE_KEY} onToken={setTurnstileToken} />}
 
         <div className="flex gap-4 mt-4">
           <button onClick={() => handleAuth('login')} disabled={loading} className="flex-1 bg-white/10 hover:bg-white/20 text-white font-semibold py-4 rounded-2xl transition-colors">

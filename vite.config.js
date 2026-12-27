@@ -2,13 +2,18 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import tailwindcss from '@tailwindcss/vite' // REQUIRED IMPORT
+import apiPlugin from './dev/api-plugin.js'
 
 export default defineConfig({
+  envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
   plugins: [
+    apiPlugin(),
     react(),
     tailwindcss(), // REQUIRED PLUGIN
     VitePWA({
       registerType: 'autoUpdate',
+      // The service worker must never answer API requests with the app shell
+      workbox: { navigateFallbackDenylist: [/^\/api\//] },
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
       manifest: {
         name: 'icelog Intelligence',
