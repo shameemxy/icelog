@@ -1,275 +1,160 @@
 import { useState, useEffect } from 'react';
 import { authClient } from '../auth';
 import { api } from '../api';
+import { Choice, Days, Dial, Labelled, Note, Pill, Plain, TickInput } from '../ui';
+import { GOALS, KEYS, WEEK, number, useStored } from '../lib/log';
 
-export default function Profile() {
-  const [loading, setLoading] = useState(true);
+const INJURIES = ['None', 'Lower Back', 'Knees', 'Shoulders', 'Wrists', 'Asthma', 'Other'];
+const DAY_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+const withCurrent = (options, value) => (value && !options.includes(value) ? [...options, value] : options);
 
-  // Granular Edit States
-  const [editSections, setEditSections] = useState({ identity: false, schedule: false, health: false, sleep: false, security: false });
+function toForm(profile) {
+  const dna = profile.health_dna ?? {};
+  const known = (dna.medical_context ?? []).filter((item) => INJURIES.includes(item));
+  const other = (dna.medical_context ?? []).find((item) => !INJURIES.includes(item));
+  return {
+    name: profile.full_name, age: profile.age, height: profile.height_cm,
+    goal: dna.primary_goal ?? '', diet: dna.dietary_preference ?? '', restDays: dna.rest_days ?? ['Sun'],
+    injuries: other ? [...known, 'Other'] : known, other: other ?? '',
+  };
+}
 
-  // Form State
-  const [fullName, setFullName] = useState('');
-  const [age, setAge] = useState(20);
-  const [height, setHeight] = useState(175);
-  const [goal, setGoal] = useState('');
-  const [diet, setDiet] = useState('');
-  
-  // Schedule State
-  const daysOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const [restDays, setRestDays] = useState(['Sun']); // Default to Sunday
-  
-  // Health Context logic
-  const [selectedInjuries, setSelectedInjuries] = useState([]);
-  const [otherInjury, setOtherInjury] = useState('');
-  const injuryOptions = ['None', 'Lower Back', 'Knees', 'Shoulders', 'Wrists', 'Asthma', 'Other'];
-
-  // Sleep Cycle State
-  const [sleepStart, setSleepStart] = useState('23:00');
-  const [sleepEnd, setSleepEnd] = useState('07:00');
-
-  // Security State
+export default function Profile({ onRenamed }) {
+  const [saved, setSaved] = useState(null);
+  const [form, setForm] = useState(null);
   const [email, setEmail] = useState('');
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
+  const [status, setStatus] = useState('idle'); // idle | saving | saved
+  const [error, setError] = useState('');
+  const [calorieGoal, setCalorieGoal] = useStored(KEYS.calorieGoal, GOALS.calories);
+  const [proteinGoal, setProteinGoal] = useStored(KEYS.proteinGoal, GOALS.protein);
+  const [waterGoal, setWaterGoal] = useStored(KEYS.waterGoal, GOALS.water);
+  const [passwords, setPasswords] = useState({ current: '', next: '' });
+  const [passwordNote, setPasswordNote] = useState({ text: '', ok: false });
 
   useEffect(() => {
-    fetchUserProfile();
+    (async () => {
+      try {
+        const [{ data: session }, { profile }] = await Promise.all([authClient.getSession(), api('/api/profile')]);
+        setEmail(session?.user?.email || '');
+        setSaved(toForm(profile));
+        setForm(toForm(profile));
+      } catch (failure) {
+        setError(`Your profile did not load. ${failure.message}`);
+      }
+    })();
   }, []);
 
-  const fetchUserProfile = async () => {
-    try {
-      const { data: session } = await authClient.getSession();
-      setEmail(session?.user?.email || '');
-      const { profile: data } = await api('/api/profile');
-      if (data) {
-        setFullName(data.full_name || '');
-        setAge(data.age || 20);
-        setHeight(data.height_cm || 175);
-        setGoal(data.health_dna?.primary_goal || '');
-        setDiet(data.health_dna?.dietary_preference || '');
-        if (data.health_dna?.rest_days) setRestDays(data.health_dna.rest_days);
-        
-        const injuries = data.health_dna?.medical_context || [];
-        const standardInjuries = injuries.filter(i => injuryOptions.includes(i) || i === 'Other');
-        const customInjury = injuries.find(i => !injuryOptions.includes(i) && i !== 'None');
-        
-        if (customInjury) {
-          standardInjuries.push('Other');
-          setOtherInjury(customInjury);
-        }
-        setSelectedInjuries(standardInjuries);
-      }
-    } catch (error) {
-      alert("Error loading profile: " + error.message);
-    }
-    setLoading(false);
-  };
-
-  const toggleEdit = (section) => {
-    setEditSections(prev => ({ ...prev, [section]: !prev[section] }));
-  };
-
-  const handleSaveSection = async (section) => {
-    let finalInjuries = [...selectedInjuries];
-    if (finalInjuries.includes('Other') && otherInjury) {
-      finalInjuries = finalInjuries.filter(i => i !== 'Other');
-      finalInjuries.push(otherInjury);
-    }
-
-    const healthDNA = { primary_goal: goal, dietary_preference: diet, medical_context: finalInjuries, rest_days: restDays };
-    
-    try {
-      await api('/api/profile', { method: 'PATCH', body: { full_name: fullName, age, height_cm: height, health_dna: healthDNA } });
-      toggleEdit(section);
-    } catch (error) {
-      alert("Error saving profile: " + error.message);
-    }
-  };
-
-  const handleUpdateSecurity = async () => {
-    if (!currentPassword || !newPassword) return alert("Enter your current password and a new one.");
-    try {
-      const { error } = await authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true });
-      if (error) throw new Error(error.message);
-      alert("Password updated.");
-      toggleEdit('security');
-      setCurrentPassword('');
-      setNewPassword('');
-    } catch (error) {
-      alert("Error updating password: " + error.message);
-    }
-  };
-
-  const toggleRestDay = (day) => {
-    if (restDays.includes(day)) setRestDays(restDays.filter(d => d !== day));
-    else setRestDays([...restDays, day]);
-  };
-
-  const toggleInjury = (injury) => {
-    if (injury === 'None') return setSelectedInjuries(['None']);
-    let newInjuries = selectedInjuries.filter(i => i !== 'None');
-    if (newInjuries.includes(injury)) newInjuries = newInjuries.filter(i => i !== injury);
-    else newInjuries.push(injury);
-    setSelectedInjuries(newInjuries);
-  };
-
-  const handleLogout = async () => {
-    await authClient.signOut();
-    window.location.href = '/'; 
-  };
-
-  if (loading) return <div className="h-full flex items-center justify-center text-white/50">ACCESSING DB...</div>;
-
-  const EditMenuIcon = ({ onClick }) => (
-    <button onClick={onClick} className="p-2 -mr-2 text-white/30 hover:text-white transition-colors">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>
-    </button>
+  if (!form) return (
+    <div className="grid flex-1 place-items-center">{error ? <Note>{error}</Note> : <Dial size={200} label="Loading your profile"><span className="text-[15px] text-mute">Loading</span></Dial>}</div>
   );
 
+  const change = (patch) => { setForm({ ...form, ...patch }); setStatus('idle'); setError(''); };
+  const dirty = JSON.stringify(form) !== JSON.stringify(saved);
+
+  const toggleInjury = (injury) => {
+    if (injury === 'None') return change({ injuries: ['None'] });
+    const rest = form.injuries.filter((item) => item !== 'None');
+    change({ injuries: rest.includes(injury) ? rest.filter((item) => item !== injury) : [...rest, injury] });
+  };
+
+  const save = async (event) => {
+    event.preventDefault();
+    setStatus('saving');
+    setError('');
+    const other = form.injuries.includes('Other') && form.other.trim();
+    try {
+      await api('/api/profile', {
+        method: 'PATCH',
+        body: {
+          full_name: form.name, age: form.age, height_cm: form.height,
+          health_dna: {
+            primary_goal: form.goal, dietary_preference: form.diet, rest_days: form.restDays,
+            medical_context: other ? [...form.injuries.filter((item) => item !== 'Other'), other] : form.injuries,
+          },
+        },
+      });
+      if (form.name !== saved.name) onRenamed?.();
+      setSaved(form);
+      setStatus('saved');
+    } catch (failure) {
+      setStatus('idle');
+      setError(`Your changes were not saved. ${failure.message}`);
+    }
+  };
+
+  const updatePassword = async (event) => {
+    event.preventDefault();
+    if (!passwords.current || !passwords.next) return setPasswordNote({ text: 'Enter your current password and a new one.', ok: false });
+    try {
+      const { error: refused } = await authClient.changePassword({ currentPassword: passwords.current, newPassword: passwords.next, revokeOtherSessions: true });
+      if (refused) throw new Error(refused.message);
+      setPasswords({ current: '', next: '' });
+      setPasswordNote({ text: 'Password changed. Other devices are logged out.', ok: true });
+    } catch (failure) {
+      setPasswordNote({ text: `Password not changed. ${failure.message}`, ok: false });
+    }
+  };
+
+  const logout = async () => {
+    await authClient.signOut();
+    window.location.href = '/';
+  };
+
+  const goals = [
+    ['Calories', Number(calorieGoal), setCalorieGoal, 1200, 4000, 50, 'kcal', number(Number(calorieGoal))],
+    ['Protein', Number(proteinGoal), setProteinGoal, 40, 240, 5, 'g', proteinGoal],
+    ['Water', Number(waterGoal), setWaterGoal, 1000, 5000, 250, 'ml', number(Number(waterGoal))],
+  ];
+
   return (
-    <div className="flex flex-col h-full px-4 py-6 overflow-y-auto no-scrollbar gap-6 pb-24">
-      
-      <div className="px-2">
-        <h2 className="text-3xl font-medium tracking-tight text-white mb-1">Parameters</h2>
-      </div>
+    <div className="flex flex-1 flex-col gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-4 px-2 pt-1 pb-1">
+        <div><h1 className="text-[40px] leading-none tracking-[-0.045em]">{saved.name}</h1><p className="mt-3 text-[15px] text-mute">{email}</p></div>
+        <Plain onClick={logout}>Log out</Plain>
+      </header>
 
-      {/* Identity Block */}
-      <div className="p-5 rounded-[2rem] bg-cardBlack border border-white/5 shadow-lg relative">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-xs font-bold text-white/50 uppercase tracking-widest">Identity</h3>
-          <EditMenuIcon onClick={() => toggleEdit('identity')} />
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:gap-x-8">
+        <div className="contents lg:flex lg:flex-col lg:gap-3">
+          <section aria-label="Daily goals" className="glow glow-cobalt flex flex-col gap-3.5 p-6 sm:p-7">
+            <h2 className="text-[19px] tracking-tight">Daily goals</h2>
+            {goals.map(([name, value, set, min, max, step, unit, text]) => (
+              <div key={name}>
+                <p className="flex items-baseline justify-between text-[15px]">{name}<span><span className="dots text-[44px]">{text}</span> {unit}</span></p>
+                <TickInput label={`${name} goal`} unit={unit} min={min} max={max} step={step} value={Math.min(max, Math.max(min, value))} onChange={set} />
+              </div>
+            ))}
+            <p className="text-sm text-white/85">Goals save as you move them.</p>
+          </section>
+          <form onSubmit={updatePassword} className="glow glow-coal order-last flex flex-col gap-3 p-6 sm:p-7">
+            <h2 className="mb-1 text-[19px] tracking-tight">Password</h2>
+            <input type="text" autoComplete="username" value={email} readOnly hidden />
+            <input type="password" autoComplete="current-password" aria-label="Current password" placeholder="Current password" value={passwords.current} onChange={(e) => setPasswords({ ...passwords, current: e.target.value })} className="field" />
+            <input type="password" autoComplete="new-password" aria-label="New password" placeholder="New password" value={passwords.next} onChange={(e) => setPasswords({ ...passwords, next: e.target.value })} className="field" />
+            {passwordNote.text && <p role="alert" className={`pop-in text-[15px] ${passwordNote.ok ? 'text-signal' : 'text-coral'}`}>{passwordNote.text}</p>}
+            <Plain type="submit" className="w-fit">Change password</Plain>
+          </form>
         </div>
-        <div className="flex flex-col gap-4">
-          <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} disabled={!editSections.identity}
-            className="w-full bg-transparent border-b border-white/10 pb-2 text-lg text-white outline-none focus:border-white transition-colors disabled:opacity-70 disabled:border-transparent" />
-          <div className="flex gap-4">
-            <div className="flex-1">
-              <label className="text-[10px] text-white/40 uppercase tracking-wider block mb-1">Age</label>
-              <input type="number" value={age} onChange={(e) => setAge(e.target.value)} disabled={!editSections.identity}
-                className="w-full bg-black/30 border border-white/5 rounded-xl px-3 py-2 text-white outline-none disabled:opacity-70" />
-            </div>
-            <div className="flex-1">
-              <label className="text-[10px] text-white/40 uppercase tracking-wider block mb-1">Height (cm)</label>
-              <input type="number" value={height} onChange={(e) => setHeight(e.target.value)} disabled={!editSections.identity}
-                className="w-full bg-black/30 border border-white/5 rounded-xl px-3 py-2 text-white outline-none disabled:opacity-70" />
-            </div>
-          </div>
-          {editSections.identity && <button onClick={() => handleSaveSection('identity')} className="mt-2 py-2 bg-white text-black rounded-xl text-sm font-bold">Save Identity</button>}
-        </div>
-      </div>
 
-      {/* Training Schedule Block */}
-      <div className="p-5 rounded-[2rem] bg-cardBlack border border-white/5 shadow-lg relative">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-xs font-bold text-neonBlue uppercase tracking-widest">Recovery Schedule</h3>
-          <EditMenuIcon onClick={() => toggleEdit('schedule')} />
-        </div>
-        <div className="flex flex-col gap-4">
-          <label className="text-[10px] text-white/40 uppercase tracking-wider block">Assign Rest Days</label>
-          <div className="flex flex-wrap gap-2">
-            {daysOfWeek.map(day => {
-              const isRest = restDays.includes(day);
-              return (
-                <button 
-                  key={day} onClick={() => editSections.schedule && toggleRestDay(day)} disabled={!editSections.schedule}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${isRest ? 'bg-neonBlue/20 text-neonBlue border border-neonBlue/50' : 'bg-black/50 text-white/40 border border-white/5'} disabled:cursor-not-allowed`}
-                >
-                  {day}
-                </button>
-              )
-            })}
+        <form onSubmit={save} className="flex flex-col gap-7 rounded-[34px] px-2 pt-2 lg:px-0">
+          <div className="grid gap-4 sm:grid-cols-[1fr_140px]">
+            <Labelled label="Name"><input required maxLength={100} value={form.name} onChange={(e) => change({ name: e.target.value })} className="field" /></Labelled>
+            <Labelled label="Age"><input required type="number" min="1" max="130" value={form.age} onChange={(e) => change({ age: e.target.value === '' ? '' : Number(e.target.value) })} className="field" /></Labelled>
           </div>
-          {editSections.schedule && <button onClick={() => handleSaveSection('schedule')} className="mt-2 py-2 bg-neonBlue text-white rounded-xl text-sm font-bold shadow-[0_0_15px_rgba(30,58,138,0.3)]">Save Schedule</button>}
-        </div>
-      </div>
-
-      {/* Sleep Cycle Block */}
-      <div className="p-5 rounded-[2rem] bg-cardBlack border border-white/5 shadow-lg relative">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-xs font-bold text-neonPurple uppercase tracking-widest">Sleep Cycle Log</h3>
-          <EditMenuIcon onClick={() => toggleEdit('sleep')} />
-        </div>
-        <div className="flex items-center gap-4">
-          <div className="flex-1 flex flex-col">
-            <label className="text-[10px] text-white/40 uppercase tracking-wider block mb-1">Fell Asleep</label>
-            <input type="time" value={sleepStart} onChange={(e) => setSleepStart(e.target.value)} disabled={!editSections.sleep}
-              className="bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-neonPurple outline-none font-dot text-lg disabled:opacity-70" />
-          </div>
-          <div className="text-white/20 mt-4">→</div>
-          <div className="flex-1 flex flex-col">
-            <label className="text-[10px] text-white/40 uppercase tracking-wider block mb-1">Woke Up</label>
-            <input type="time" value={sleepEnd} onChange={(e) => setSleepEnd(e.target.value)} disabled={!editSections.sleep}
-              className="bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-neonPurple outline-none font-dot text-lg disabled:opacity-70" />
-          </div>
-        </div>
-        {editSections.sleep && <button onClick={() => handleSaveSection('sleep')} className="mt-4 w-full py-2 bg-neonPurple text-white rounded-xl text-sm font-bold shadow-[0_0_15px_rgba(112,26,117,0.3)]">Save Log</button>}
-      </div>
-
-      {/* Health Context Block */}
-      <div className="p-5 rounded-[2rem] bg-cardBlack border border-white/5 shadow-lg relative">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-xs font-bold text-neonOrange uppercase tracking-widest">Medical Parameters</h3>
-          <EditMenuIcon onClick={() => toggleEdit('health')} />
-        </div>
-        <div className="flex flex-col gap-6">
           <div>
-            <label className="text-[10px] text-white/40 uppercase tracking-wider block mb-3">Limitations (Multi-Select)</label>
-            <div className="flex flex-wrap gap-2">
-              {injuryOptions.map(injury => {
-                const isSelected = selectedInjuries.includes(injury);
-                return (
-                  <button key={injury} onClick={() => editSections.health && toggleInjury(injury)} disabled={!editSections.health}
-                    className={`px-3 py-1.5 rounded-full border text-xs transition-all ${isSelected ? 'bg-neonOrange/20 text-neonOrange border-neonOrange' : 'bg-transparent border-white/10 text-white/40'} disabled:cursor-not-allowed`}>
-                    {injury}
-                  </button>
-                )
-              })}
-            </div>
-            {selectedInjuries.includes('Other') && (
-              <input type="text" placeholder="Specify limitation..." value={otherInjury} onChange={(e) => setOtherInjury(e.target.value)} disabled={!editSections.health}
-                className="mt-3 w-full bg-black/30 border border-neonOrange/30 rounded-xl px-3 py-2 text-sm text-neonOrange outline-none" />
-            )}
+            <p className="flex items-baseline justify-between text-[15px] text-mute">Height <span className="text-ink"><span className="dots text-[34px]">{form.height}</span> cm</span></p>
+            <TickInput label="Height" unit="cm" min={120} max={220} value={form.height} onChange={(value) => change({ height: value })} />
           </div>
-          {editSections.health && <button onClick={() => handleSaveSection('health')} className="py-2 bg-neonOrange text-white rounded-xl text-sm font-bold shadow-[0_0_15px_rgba(234,88,12,0.3)]">Save Parameters</button>}
-        </div>
+          <div><p className="mb-3 text-[15px] text-mute">Goal</p><Choice label="Goal" options={withCurrent(['Build Muscle', 'Lose Fat', 'Body Recomposition'], form.goal)} value={form.goal} onChange={(value) => change({ goal: value })} /></div>
+          <div><p className="mb-3 text-[15px] text-mute">Diet</p><Choice label="Diet" options={withCurrent(['None', 'Vegetarian', 'Vegan', 'Keto'], form.diet)} value={form.diet} onChange={(value) => change({ diet: value })} /></div>
+          <div><p className="mb-3 text-[15px] text-mute">Rest days</p>
+            <Days label="Rest days" value={form.restDays} days={WEEK.map((key) => ({ key, letter: key.charAt(0), name: DAY_NAMES[key] }))}
+              onChange={(key) => change({ restDays: form.restDays.includes(key) ? form.restDays.filter((item) => item !== key) : [...form.restDays, key] })} /></div>
+          <div><p className="mb-3 text-[15px] text-mute">Be careful with</p><Choice label="Injuries" options={INJURIES} value={form.injuries} onChange={toggleInjury} />
+            {form.injuries.includes('Other') && <input aria-label="Other injury" placeholder="Describe it in a few words" maxLength={100} value={form.other} onChange={(e) => change({ other: e.target.value })} className="field pop-in mt-3" />}</div>
+          <Note>{error}</Note>
+          <Pill type="submit" tone="ink" className="w-fit" icon="check" busy={status === 'saving'} disabled={!dirty && status !== 'saved'}>{status === 'saving' ? 'Saving' : status === 'saved' ? 'Saved' : 'Save changes'}</Pill>
+        </form>
       </div>
-
-      {/* Account Security Block */}
-      <div className="p-5 rounded-[2rem] bg-cardBlack border border-white/5 shadow-lg relative">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-xs font-bold text-neonRed uppercase tracking-widest">Account Security</h3>
-          <EditMenuIcon onClick={() => toggleEdit('security')} />
-        </div>
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col">
-            <label className="text-[10px] text-white/40 uppercase tracking-wider block mb-1">Email Address</label>
-            <input type="email" value={email} disabled
-              className="bg-black/30 border border-white/5 rounded-xl px-3 py-3 text-white outline-none disabled:opacity-70 text-sm" />
-            {editSections.security && <span className="text-[10px] text-white/40 mt-1">Email cannot be changed.</span>}
-          </div>
-          {editSections.security && (
-            <div className="flex flex-col">
-              <label className="text-[10px] text-white/40 uppercase tracking-wider block mb-1">Current Password</label>
-              <input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)}
-                className="bg-black/30 border border-white/5 rounded-xl px-3 py-3 text-white outline-none focus:border-neonRed transition-colors text-sm" />
-            </div>
-          )}
-          {editSections.security && (
-            <div className="flex flex-col">
-              <label className="text-[10px] text-white/40 uppercase tracking-wider block mb-1">New Password</label>
-              <input type="password" placeholder="At least 8 characters" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
-                className="bg-black/30 border border-white/5 rounded-xl px-3 py-3 text-white outline-none focus:border-neonRed transition-colors text-sm placeholder-white/20" />
-            </div>
-          )}
-          {editSections.security && <button onClick={handleUpdateSecurity} className="mt-2 w-full py-3 bg-neonRed/20 text-neonRed border border-neonRed/50 rounded-xl text-sm font-bold hover:bg-neonRed hover:text-white transition-colors">Update Password</button>}
-        </div>
-      </div>
-
-      <button onClick={handleLogout} className="mt-4 mx-auto text-xs font-bold text-white/20 uppercase tracking-widest hover:text-neonRed transition-colors pb-8">
-        Terminate Session
-      </button>
-
     </div>
   );
 }

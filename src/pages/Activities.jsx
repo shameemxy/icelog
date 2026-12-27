@@ -1,444 +1,191 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { Bars, Choice, Labelled, Line, Pill, Plain, Round, Sheet } from '../ui';
+import { GOALS, KEYS, dayDate, dayKey, hoursBetween, lastDays, mean, newId, number, onDay, read, savedAt, shortDay, sum, useStored, weekday } from '../lib/log';
+
+const RANGES = { '7 days': 7, '14 days': 14 };
+const TITLES = { weight: 'Weight', movement: 'Movement', sleep: 'Sleep', water: 'Water' };
 
 export default function Activities() {
-  // --- NAVIGATION STATE ---
-  const [activeView, setActiveView] = useState('menu'); // 'menu' | 'weight' | 'activity' | 'sleep'
-  
-  // --- DATA STATES ---
-  const [weightLogs, setWeightLogs] = useState([]);
-  const [activityLogs, setActivityLogs] = useState([]);
-  const [sleepLogs, setSleepLogs] = useState([]);
+  const [range, setRange] = useState('14 days');
+  const [open, setOpen] = useState(null); // weight | movement | sleep | water
+  const [weights, setWeights] = useStored(KEYS.weight, []);
+  const [movement, setMovement] = useStored(KEYS.movement, []);
+  const [sleep, setSleep] = useStored(KEYS.sleep, []);
+  const [water, setWater] = useStored(KEYS.water, []);
+  const meals = read(KEYS.meals, []);
 
-  // --- FORM STATES ---
-  const [weightInput, setWeightInput] = useState(75.0);
-  
-  const [activityTab, setActivityTab] = useState('today');
-  const [isAddingActivity, setIsAddingActivity] = useState(false);
-  const [activityName, setActivityName] = useState('');
-  const [activityDuration, setActivityDuration] = useState(15);
-  
-  const [sleepTab, setSleepTab] = useState('today');
-  const [isAddingSleep, setIsAddingSleep] = useState(false);
-  const [sleepStart, setSleepStart] = useState('23:00');
-  const [sleepEnd, setSleepEnd] = useState('07:00');
+  const keys = lastDays(RANGES[range]);
+  const series = (entries, field, scale = 1) => keys.map((key) => ({
+    key, name: shortDay(key), letter: weekday(dayDate(key)).charAt(0), value: sum(onDay(entries, key), field) / scale,
+  }));
+  const calories = series(meals, 'calories');
+  const protein = series(meals, 'protein');
+  const goal = Number(read(KEYS.calorieGoal, GOALS.calories));
+  const proteinGoal = Number(read(KEYS.proteinGoal, GOALS.protein));
+  const waterGoal = Number(read(KEYS.waterGoal, GOALS.water)) / 1000;
+  const inGoal = calories.filter((d) => d.value > 0 && Math.abs(d.value - goal) <= goal * 0.1).length;
+  const line = [...weights].slice(0, RANGES[range]).reverse();
 
-  // --- INITIALIZATION & PERSISTENCE ---
-  useEffect(() => {
-    const savedWeights = localStorage.getItem('icelog_weight_history');
-    const savedActivities = localStorage.getItem('icelog_activity_history');
-    const savedSleep = localStorage.getItem('icelog_sleep_history');
-
-    if (savedWeights) {
-      const parsed = JSON.parse(savedWeights);
-      setWeightLogs(parsed);
-      if (parsed.length > 0) setWeightInput(parseFloat(parsed[0].value));
-    }
-    if (savedActivities) setActivityLogs(JSON.parse(savedActivities));
-    if (savedSleep) setSleepLogs(JSON.parse(savedSleep));
-  }, []);
-
-  const saveToLocal = (key, data) => {
-    localStorage.setItem(key, JSON.stringify(data));
-  };
-
-  // --- DATE LOGIC ---
-  const todayDateString = new Date().toISOString().split('T')[0];
-  const todayActivities = activityLogs.filter(a => a.date === todayDateString);
-  const todaySleep = sleepLogs.filter(s => s.date === todayDateString);
-
-  // --- HANDLERS: WEIGHT ---
-  const handleLogWeight = () => {
-    const val = parseFloat(weightInput);
-    if (isNaN(val)) return;
-
-    const newLog = {
-      id: Date.now().toString(),
-      date: new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute:'2-digit' }),
-      value: val.toFixed(1)
-    };
-    const updated = [newLog, ...weightLogs];
-    setWeightLogs(updated);
-    saveToLocal('icelog_weight_history', updated);
-  };
-
-  const handleDeleteWeight = (id) => {
-    const updated = weightLogs.filter(w => w.id !== id);
-    setWeightLogs(updated);
-    saveToLocal('icelog_weight_history', updated);
-  };
-
-  // --- HANDLERS: ACTIVITY ---
-  const handleAddActivity = () => {
-    if (!activityName) return;
-    const newLog = {
-      id: Date.now().toString(),
-      date: todayDateString,
-      name: activityName,
-      duration: parseInt(activityDuration) || 0
-    };
-    const updated = [...activityLogs, newLog];
-    setActivityLogs(updated);
-    saveToLocal('icelog_activity_history', updated);
-    setIsAddingActivity(false);
-    setActivityName('');
-    setActivityDuration(15);
-  };
-
-  const handleDeleteActivity = (id) => {
-    const updated = activityLogs.filter(a => a.id !== id);
-    setActivityLogs(updated);
-    saveToLocal('icelog_activity_history', updated);
-  };
-
-  // --- HANDLERS: SLEEP ---
-  const calculateSleepDuration = (start, end) => {
-    const [startH, startM] = start.split(':').map(Number);
-    const [endH, endM] = end.split(':').map(Number);
-    
-    let startMin = startH * 60 + startM;
-    let endMin = endH * 60 + endM;
-    
-    if (endMin <= startMin) endMin += 24 * 60; // Crossed midnight
-    
-    return ((endMin - startMin) / 60).toFixed(1);
-  };
-
-  const handleAddSleep = () => {
-    const duration = calculateSleepDuration(sleepStart, sleepEnd);
-    const newLog = {
-      id: Date.now().toString(),
-      date: todayDateString,
-      start: sleepStart,
-      end: sleepEnd,
-      duration: duration
-    };
-    const updated = [...sleepLogs, newLog];
-    setSleepLogs(updated);
-    saveToLocal('icelog_sleep_history', updated);
-    setIsAddingSleep(false);
-  };
-
-  const handleDeleteSleep = (id) => {
-    const updated = sleepLogs.filter(s => s.id !== id);
-    setSleepLogs(updated);
-    saveToLocal('icelog_sleep_history', updated);
-  };
-
-  // --- RENDERERS ---
-
-  const renderMenu = () => (
-    <div className="flex flex-col gap-6 animate-fade-in">
-      <div>
-        <h2 className="text-3xl font-medium tracking-tight text-white mb-1">Metrics</h2>
-        <p className="text-white/50 text-sm">Auxiliary data and recovery logs.</p>
-      </div>
-
-      <div className="flex flex-col gap-4">
-        {/* Body Weight Card */}
-        <div 
-          onClick={() => setActiveView('weight')}
-          className="p-6 rounded-[2rem] bg-cardBlack border border-white/5 shadow-lg flex justify-between items-center group cursor-pointer hover:border-neonBlue/30 transition-colors"
-        >
-          <div className="flex flex-col gap-1">
-            <span className="text-[10px] font-bold text-neonBlue uppercase tracking-widest">Body Mass</span>
-            <span className="font-medium text-white text-xl">Current Weight</span>
-          </div>
-          <div className="flex items-baseline gap-1">
-            <span className="font-dot text-4xl text-white">{weightLogs.length > 0 ? weightLogs[0].value : '--'}</span>
-            <span className="text-sm text-white/50 pl-1">kg</span>
-          </div>
-        </div>
-
-        {/* Activity Card */}
-        <div 
-          onClick={() => setActiveView('activity')}
-          className="p-6 rounded-[2rem] bg-cardBlack border border-white/5 shadow-lg flex justify-between items-center group cursor-pointer hover:border-neonPink/30 transition-colors"
-        >
-          <div className="flex flex-col gap-1">
-            <span className="text-[10px] font-bold text-neonPink uppercase tracking-widest">Auxiliary Movement</span>
-            <span className="font-medium text-white text-xl">Daily Logs</span>
-          </div>
-          <div className="flex items-baseline gap-1">
-            <span className="font-dot text-4xl text-white">
-              {todayActivities.reduce((sum, a) => sum + a.duration, 0)}
-            </span>
-            <span className="text-sm text-white/50 pl-1">min</span>
-          </div>
-        </div>
-
-        {/* Sleep Card */}
-        <div 
-          onClick={() => setActiveView('sleep')}
-          className="p-6 rounded-[2rem] bg-cardBlack border border-white/5 shadow-lg flex justify-between items-center group cursor-pointer hover:border-neonPurple/30 transition-colors"
-        >
-          <div className="flex flex-col gap-1">
-            <span className="text-[10px] font-bold text-neonPurple uppercase tracking-widest">Recovery Cycle</span>
-            <span className="font-medium text-white text-xl">Sleep Logs</span>
-          </div>
-          <div className="flex items-baseline gap-1">
-            <span className="font-dot text-4xl text-white">
-              {todaySleep.length > 0 ? todaySleep.reduce((sum, s) => sum + parseFloat(s.duration), 0).toFixed(1) : '--'}
-            </span>
-            <span className="text-sm text-white/50 pl-1">hrs</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-
-  const renderWeight = () => (
-    <div className="flex flex-col gap-6 animate-fade-in">
-      <div className="flex items-center gap-4">
-        <button onClick={() => setActiveView('menu')} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-white hover:bg-white/10 transition-colors">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
-        <h2 className="text-2xl font-medium tracking-tight text-white">Body Mass</h2>
-      </div>
-
-      <div className="p-6 rounded-[2rem] bg-cardBlack border border-white/5 shadow-lg flex flex-col gap-5">
-        <h3 className="text-[10px] font-bold text-neonBlue uppercase tracking-widest">Update Metrics</h3>
-        
-        <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-between bg-black/40 rounded-2xl p-2 border border-white/5">
-            <button onClick={() => setWeightInput(w => parseFloat((Number(w) - 0.1).toFixed(1)))} className="w-12 h-12 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-white text-xl transition-colors">−</button>
-            <div className="flex items-baseline gap-1">
-              <input 
-                type="number"
-                step="0.1"
-                value={weightInput}
-                onChange={(e) => setWeightInput(e.target.value)}
-                className="font-dot text-4xl text-white bg-transparent outline-none text-center w-28 placeholder-white/30 appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-              />
-              <span className="text-xs text-white/40 uppercase tracking-widest">kg</span>
-            </div>
-            <button onClick={() => setWeightInput(w => parseFloat((Number(w) + 0.1).toFixed(1)))} className="w-12 h-12 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-white text-xl transition-colors">+</button>
-          </div>
-          
-          <button 
-            onClick={handleLogWeight}
-            className="w-full py-4 rounded-2xl bg-neonBlue/20 text-neonBlue font-bold hover:bg-neonBlue/30 transition-colors border border-neonBlue/30 shadow-[0_0_15px_rgba(30,58,138,0.2)]"
-          >
-            LOG WEIGHT
-          </button>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-3">
-        <h3 className="text-xs font-bold text-white/40 uppercase tracking-widest mb-2 px-2">History</h3>
-        {weightLogs.length === 0 ? (
-           <div className="text-center py-10 border border-dashed border-white/10 rounded-[2rem] text-white/30 text-sm">No historical data.</div>
-        ) : (
-          weightLogs.map(log => (
-            <div key={log.id} className="p-4 rounded-2xl bg-cardBlack border border-white/5 flex justify-between items-center group">
-              <span className="text-sm font-medium text-white/70">{log.date}</span>
-              <div className="flex items-center gap-4">
-                <div className="flex items-baseline gap-1">
-                  <span className="font-dot text-2xl text-neonBlue">{log.value}</span>
-                  <span className="text-[10px] text-white/30 uppercase tracking-widest">kg</span>
-                </div>
-                <button onClick={() => handleDeleteWeight(log.id)} className="text-white/20 hover:text-neonRed transition-colors">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-                </button>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-    </div>
-  );
-
-  const renderActivity = () => (
-    <div className="flex flex-col gap-6 animate-fade-in">
-      <div className="flex justify-between items-end px-2">
-        <div className="flex items-center gap-4">
-          <button onClick={() => setActiveView('menu')} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-white hover:bg-white/10 transition-colors">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6"/></svg>
-          </button>
-          <h2 className="text-2xl font-medium tracking-tight text-white">Movement</h2>
-        </div>
-        <div className="flex bg-cardBlack border border-white/10 rounded-xl overflow-hidden p-1">
-          <button onClick={() => setActivityTab('today')} className={`px-4 py-1.5 text-xs font-bold uppercase tracking-widest rounded-lg transition-colors ${activityTab === 'today' ? 'bg-white/10 text-white' : 'text-white/40 hover:text-white/60'}`}>Today</button>
-          <button onClick={() => setActivityTab('history')} className={`px-4 py-1.5 text-xs font-bold uppercase tracking-widest rounded-lg transition-colors ${activityTab === 'history' ? 'bg-white/10 text-white' : 'text-white/40 hover:text-white/60'}`}>History</button>
-        </div>
-      </div>
-
-      {activityTab === 'today' ? (
-        <div className="flex flex-col gap-4">
-          {todayActivities.length === 0 && !isAddingActivity && (
-            <div className="text-center py-10 border border-dashed border-white/10 rounded-[2rem] text-white/30 text-sm">
-              No movement logged today.
-            </div>
-          )}
-
-          {todayActivities.map(activity => (
-            <div key={activity.id} className="p-4 rounded-2xl bg-cardBlack border border-white/5 flex justify-between items-center group">
-              <span className="text-white font-medium">{activity.name}</span>
-              <div className="flex items-center gap-4">
-                <span className="text-neonPink font-dot text-2xl">{activity.duration} <span className="text-[10px] text-white/40 uppercase tracking-widest font-sans">min</span></span>
-                <button onClick={() => handleDeleteActivity(activity.id)} className="text-white/20 hover:text-neonRed transition-colors">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-                </button>
-              </div>
-            </div>
-          ))}
-
-          {isAddingActivity ? (
-            <div className="p-5 rounded-2xl bg-black/80 border border-neonPink/30 flex flex-col gap-5 mt-2">
-              <input 
-                type="text" placeholder="Activity (e.g. Yoga, Basketball)" value={activityName} onChange={(e) => setActivityName(e.target.value)}
-                className="w-full bg-transparent border-b border-white/10 pb-2 text-white placeholder-white/30 outline-none focus:border-neonPink transition-colors font-bold"
-              />
-              <div className="flex flex-col gap-2">
-                <label className="text-[10px] text-white/40 uppercase tracking-wider text-center">Duration (Minutes)</label>
-                <div className="flex items-center justify-between bg-black/40 rounded-xl p-1 border border-white/5">
-                  <button onClick={() => setActivityDuration(d => Math.max(1, Number(d) - 5))} className="w-12 h-12 rounded-lg bg-white/5 hover:bg-white/10 text-white transition-colors">−</button>
-                  <input 
-                    type="number"
-                    value={activityDuration}
-                    onChange={(e) => setActivityDuration(e.target.value)}
-                    className="font-dot text-3xl text-neonPink bg-transparent outline-none text-center w-20 appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  />
-                  <button onClick={() => setActivityDuration(d => Number(d) + 5)} className="w-12 h-12 rounded-lg bg-white/5 hover:bg-white/10 text-white transition-colors">+</button>
-                </div>
-              </div>
-              <div className="flex gap-2 mt-2">
-                <button onClick={() => setIsAddingActivity(false)} className="flex-1 py-3 rounded-xl border border-white/10 text-white/50 text-sm font-bold">Cancel</button>
-                <button onClick={handleAddActivity} className="flex-1 py-3 rounded-xl bg-neonPink text-white text-sm font-bold shadow-lg">Save Log</button>
-              </div>
-            </div>
-          ) : (
-            <button onClick={() => setIsAddingActivity(true)} className="mt-2 py-5 rounded-[2rem] border border-dashed border-white/20 text-white/50 font-bold hover:border-white/40 hover:text-white transition-all text-sm uppercase tracking-widest">
-              + Add Movement
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4">
-          {activityLogs.length === 0 ? (
-            <div className="text-center py-10 border border-dashed border-white/10 rounded-[2rem] text-white/30 text-sm">No historical data.</div>
-          ) : (
-            [...new Set(activityLogs.map(m => m.date))].sort((a, b) => new Date(b) - new Date(a)).map(dateStr => {
-              const dateLogs = activityLogs.filter(m => m.date === dateStr);
-              return (
-                <div key={dateStr} className="flex flex-col gap-3">
-                  <h3 className="text-xs font-bold text-white/40 uppercase tracking-widest sticky top-0 bg-[#111] py-2 z-10">
-                    {new Date(dateStr).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
-                  </h3>
-                  {dateLogs.map(log => (
-                    <div key={log.id} className="p-4 rounded-2xl bg-cardBlack border border-white/5 flex justify-between items-center">
-                      <span className="text-white/90 text-sm font-medium">{log.name}</span>
-                      <span className="text-neonPink font-dot text-lg">{log.duration} <span className="text-[10px] text-white/40 uppercase tracking-widest font-sans">min</span></span>
-                    </div>
-                  ))}
-                </div>
-              )
-            })
-          )}
-        </div>
-      )}
-    </div>
-  );
-
-  const renderSleep = () => (
-    <div className="flex flex-col gap-6 animate-fade-in">
-      <div className="flex justify-between items-end px-2">
-        <div className="flex items-center gap-4">
-          <button onClick={() => setActiveView('menu')} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-white hover:bg-white/10 transition-colors">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6"/></svg>
-          </button>
-          <h2 className="text-2xl font-medium tracking-tight text-white">Recovery</h2>
-        </div>
-        <div className="flex bg-cardBlack border border-white/10 rounded-xl overflow-hidden p-1">
-          <button onClick={() => setSleepTab('today')} className={`px-4 py-1.5 text-xs font-bold uppercase tracking-widest rounded-lg transition-colors ${sleepTab === 'today' ? 'bg-white/10 text-white' : 'text-white/40 hover:text-white/60'}`}>Today</button>
-          <button onClick={() => setSleepTab('history')} className={`px-4 py-1.5 text-xs font-bold uppercase tracking-widest rounded-lg transition-colors ${sleepTab === 'history' ? 'bg-white/10 text-white' : 'text-white/40 hover:text-white/60'}`}>History</button>
-        </div>
-      </div>
-
-      {sleepTab === 'today' ? (
-        <div className="flex flex-col gap-4">
-          {todaySleep.length === 0 && !isAddingSleep && (
-            <div className="text-center py-10 border border-dashed border-white/10 rounded-[2rem] text-white/30 text-sm">
-              No sleep logged today.
-            </div>
-          )}
-
-          {todaySleep.map(log => (
-            <div key={log.id} className="p-5 rounded-[1.5rem] bg-cardBlack border border-white/5 flex flex-col gap-2 relative group">
-              <div className="flex justify-between items-start">
-                <span className="text-[10px] font-bold text-neonPurple uppercase tracking-widest">Sleep Cycle</span>
-                <button onClick={() => handleDeleteSleep(log.id)} className="text-white/20 hover:text-neonRed transition-colors">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-                </button>
-              </div>
-              <div className="flex items-center gap-4 mt-2">
-                <span className="text-white/80 font-dot text-xl">{log.start}</span>
-                <span className="text-white/30">→</span>
-                <span className="text-white/80 font-dot text-xl">{log.end}</span>
-                <span className="ml-auto text-neonPurple font-dot text-3xl">{log.duration}<span className="text-xs uppercase font-sans tracking-widest opacity-50 ml-1">hrs</span></span>
-              </div>
-            </div>
-          ))}
-
-          {isAddingSleep ? (
-            <div className="p-5 rounded-[2rem] bg-black/80 border border-neonPurple/30 flex flex-col gap-5 mt-2">
-              <div className="flex gap-4">
-                <div className="flex-1 flex flex-col gap-1">
-                  <label className="text-[10px] text-neonPurple uppercase tracking-wider">Fell Asleep</label>
-                  <input type="time" value={sleepStart} onChange={(e) => setSleepStart(e.target.value)}
-                    className="bg-cardBlack border border-white/5 rounded-xl px-3 py-3 text-white outline-none focus:border-neonPurple font-dot text-xl text-center" />
-                </div>
-                <div className="flex-1 flex flex-col gap-1">
-                  <label className="text-[10px] text-neonPurple uppercase tracking-wider">Woke Up</label>
-                  <input type="time" value={sleepEnd} onChange={(e) => setSleepEnd(e.target.value)}
-                    className="bg-cardBlack border border-white/5 rounded-xl px-3 py-3 text-white outline-none focus:border-neonPurple font-dot text-xl text-center" />
-                </div>
-              </div>
-              <div className="flex gap-2 mt-2">
-                <button onClick={() => setIsAddingSleep(false)} className="flex-1 py-3 rounded-xl border border-white/10 text-white/50 text-sm font-bold">Cancel</button>
-                <button onClick={handleAddSleep} className="flex-1 py-3 rounded-xl bg-neonPurple text-white text-sm font-bold shadow-lg">Save Log</button>
-              </div>
-            </div>
-          ) : (
-            <button onClick={() => setIsAddingSleep(true)} className="mt-2 py-5 rounded-[2rem] border border-dashed border-white/20 text-white/50 font-bold hover:border-white/40 hover:text-white transition-all text-sm uppercase tracking-widest">
-              + Log Sleep
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4">
-          {sleepLogs.length === 0 ? (
-            <div className="text-center py-10 border border-dashed border-white/10 rounded-[2rem] text-white/30 text-sm">No historical data.</div>
-          ) : (
-            [...new Set(sleepLogs.map(m => m.date))].sort((a, b) => new Date(b) - new Date(a)).map(dateStr => {
-              const dateLogs = sleepLogs.filter(m => m.date === dateStr);
-              return (
-                <div key={dateStr} className="flex flex-col gap-3">
-                  <h3 className="text-xs font-bold text-white/40 uppercase tracking-widest sticky top-0 bg-[#111] py-2 z-10">
-                    {new Date(dateStr).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
-                  </h3>
-                  {dateLogs.map(log => (
-                    <div key={log.id} className="p-4 rounded-2xl bg-cardBlack border border-white/5 flex justify-between items-center">
-                      <div className="flex items-center gap-2 text-white/70 font-dot text-sm">
-                        {log.start} <span className="text-white/30">→</span> {log.end}
-                      </div>
-                      <span className="text-neonPurple font-dot text-xl">{log.duration} <span className="text-[10px] text-white/40 uppercase tracking-widest font-sans">hrs</span></span>
-                    </div>
-                  ))}
-                </div>
-              )
-            })
-          )}
-        </div>
-      )}
-    </div>
+  const panel = (title, look, chart, onLog) => (
+    <section aria-label={title} className={`glow ${look} flex flex-col gap-4 p-5 sm:p-6`}>
+      <header className="flex min-h-11 items-center justify-between gap-3">
+        <h2 className="text-[19px] tracking-tight">{title}</h2>
+        {onLog && <Round icon="plus" label={`Log ${title.toLowerCase()}`} className="bg-white! text-black! hover:bg-white/90!" onClick={onLog} />}
+      </header>
+      <div className="mt-auto">{chart}</div>
+    </section>
   );
 
   return (
-    <div className="flex flex-col h-full px-4 py-6 overflow-y-auto no-scrollbar pb-32">
-      {activeView === 'menu' && renderMenu()}
-      {activeView === 'weight' && renderWeight()}
-      {activeView === 'activity' && renderActivity()}
-      {activeView === 'sleep' && renderSleep()}
+    <div className="flex flex-1 flex-col gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-4 px-2 pt-1 pb-1">
+        <h1 className="text-[40px] leading-none tracking-[-0.045em]">Trends</h1>
+        <Choice label="Range" options={Object.keys(RANGES)} value={range} onChange={setRange} />
+      </header>
+
+      <div className="grid flex-1 gap-2 md:grid-cols-2 lg:grid-cols-6">
+        <section aria-label="Calories" className="glow glow-dusk grid gap-6 p-5 sm:p-6 md:col-span-2 lg:col-span-4 lg:grid-cols-[200px_1fr] lg:items-end">
+          <div className="flex h-full flex-col justify-between gap-6">
+            <h2 className="text-[19px] tracking-tight">Calories</h2>
+            <div>
+              <p className="dots text-[60px]">{number(mean(calories.map((d) => d.value)))}</p>
+              <p className="mt-3 text-[15px]">kcal a day on average</p>
+              <p className="mt-1 text-[15px] text-white/85">{inGoal} of {keys.length} days within 10% of your goal</p>
+            </div>
+          </div>
+          <Bars label="Calories per day" unit="kcal" goal={goal} height={132} days={calories} />
+        </section>
+        <div className="contents lg:[&>section]:col-span-2">
+          {panel('Protein', 'glow-sage', <Bars label="Protein per day" unit="g" goal={proteinGoal} height={122} days={protein} />)}
+          {panel('Sleep', 'glow-cobalt', <Bars label="Hours of sleep per night" unit="h" goal={GOALS.sleep} height={92} days={series(sleep, 'duration')} format={(v) => Number(v).toFixed(1).replace('.0', '')} />, () => setOpen('sleep'))}
+          {panel('Water', 'glow-orchid', <Bars label="Water per day" unit="L" goal={waterGoal} height={92} days={series(water, 'ml', 1000)} format={(v) => Number(v).toFixed(1).replace('.0', '')} />, () => setOpen('water'))}
+          {panel('Movement', 'glow-ember', <Bars label="Minutes moved per day" unit="min" goal={GOALS.movement} height={92} days={series(movement, 'duration')} />, () => setOpen('movement'))}
+        </div>
+        <section aria-label="Weight" className="glow glow-coal grid items-end gap-6 p-5 sm:p-6 md:col-span-2 lg:col-span-6 lg:grid-cols-[200px_1fr_auto]">
+          <div>
+            <h2 className="text-[19px] tracking-tight">Weight</h2>
+            <p className="mt-5"><span className="dots text-[52px]">{weights[0]?.value ?? '--'}</span> kg</p>
+          </div>
+          <Line label="Weight by day" unit="kg" height={92} points={line.map((entry) => ({ value: Number(entry.value), name: shortDay(dayKey(new Date(entry.date))) }))} />
+          <Pill onClick={() => setOpen('weight')}>Log weight</Pill>
+        </section>
+      </div>
+
+      <Sheet open={Boolean(open)} onClose={() => setOpen(null)} title={TITLES[open] ?? ''}>
+        {open === 'weight' && <Weight logs={weights} save={setWeights} />}
+        {open === 'movement' && <Movement logs={movement} save={setMovement} />}
+        {open === 'sleep' && <Sleep logs={sleep} save={setSleep} />}
+        {open === 'water' && <Water logs={water} save={setWater} />}
+      </Sheet>
     </div>
+  );
+}
+
+/** The saved entries under each form, newest first. */
+function Entries({ rows, onRemove }) {
+  if (!rows.length) return <p className="mt-7 text-[15px] text-mute">Nothing logged yet.</p>;
+  return (
+    <ul className="mt-7 divide-y divide-line border-t border-line">
+      {rows.map((row) => (
+        <li key={row.id} className="pop-in grid grid-cols-[1fr_auto_auto] items-center gap-3 py-2.5">
+          <span className="min-w-0"><span className="block truncate text-[16px]">{row.title}</span><span className="text-sm text-mute">{row.when}</span></span>
+          <span className="text-[15px]"><span className="dots text-[26px]">{row.value}</span> {row.unit}</span>
+          <Round icon="close" size={36} label={`Remove ${row.title}`} className="bg-transparent! text-faint! hover:text-white!" onClick={() => onRemove(row.id)} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SaveButton({ onSave, disabled, children }) {
+  const [saved, setSaved] = useState(false);
+  return (
+    <Pill tone="ink" className="w-full" icon={saved ? 'check' : 'plus'} disabled={disabled}
+      onClick={() => { onSave(); setSaved(true); setTimeout(() => setSaved(false), 1600); }}>{saved ? 'Saved' : children}</Pill>
+  );
+}
+
+function Stepper({ value, unit, step, min = 0, fixed = 0, label, onChange }) {
+  const to = (next) => onChange(Math.max(min, Number(Number(next).toFixed(fixed))));
+  return (
+    <div className="flex items-center justify-between rounded-[30px] bg-key p-2.5">
+      <Round icon="minus" label={`Less ${label}`} size={52} className="bg-key-up!" onClick={() => to(Number(value) - step)} />
+      <span className="flex items-baseline gap-1.5">
+        <input type="number" step={step} min={min} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="dots w-40 bg-transparent text-center text-[58px] outline-none" />
+        <span className="text-mute">{unit}</span>
+      </span>
+      <Round icon="plus" label={`More ${label}`} size={52} className="bg-key-up!" onClick={() => to(Number(value) + step)} />
+    </div>
+  );
+}
+
+function Weight({ logs, save }) {
+  const [value, setValue] = useState(Number(logs[0]?.value ?? 70));
+  const add = () => save([{
+    id: newId(),
+    date: new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    value: Number(value).toFixed(1),
+  }, ...logs]);
+  return (
+    <>
+      <div className="flex flex-col gap-3">
+        <Stepper label="weight" unit="kg" step={0.1} fixed={1} min={1} value={value} onChange={setValue} />
+        <SaveButton disabled={!(Number(value) > 0)} onSave={add}>Save weight</SaveButton>
+      </div>
+      <Entries onRemove={(id) => save(logs.filter((log) => log.id !== id))}
+        rows={logs.map((log) => ({ id: log.id, title: shortDay(dayKey(new Date(log.date))), when: log.date.split(', ').at(-1), value: log.value, unit: 'kg' }))} />
+    </>
+  );
+}
+
+function Movement({ logs, save }) {
+  const [name, setName] = useState('');
+  const [minutes, setMinutes] = useState(30);
+  const add = () => { save([...logs, { id: newId(), date: dayKey(), name: name.trim(), duration: parseInt(minutes) || 0 }]); setName(''); };
+  return (
+    <>
+      <div className="flex flex-col gap-3">
+        <input aria-label="Activity" placeholder="Evening walk, badminton, yoga" value={name} onChange={(e) => setName(e.target.value)} className="field" />
+        <Stepper label="minutes" unit="min" step={5} min={1} value={minutes} onChange={setMinutes} />
+        <SaveButton disabled={!name.trim()} onSave={add}>Save activity</SaveButton>
+      </div>
+      <Entries onRemove={(id) => save(logs.filter((log) => log.id !== id))}
+        rows={[...logs].reverse().map((log) => ({ id: log.id, title: log.name, when: shortDay(log.date), value: log.duration, unit: 'min' }))} />
+    </>
+  );
+}
+
+function Sleep({ logs, save }) {
+  const [start, setStart] = useState('23:00');
+  const [end, setEnd] = useState('07:00');
+  const add = () => save([...logs, { id: newId(), date: dayKey(), start, end, duration: hoursBetween(start, end) }]);
+  return (
+    <>
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-2 gap-3">
+          <Labelled label="Asleep at"><input type="time" value={start} onChange={(e) => setStart(e.target.value)} className="field" /></Labelled>
+          <Labelled label="Up at"><input type="time" value={end} onChange={(e) => setEnd(e.target.value)} className="field" /></Labelled>
+        </div>
+        <SaveButton disabled={!start || !end} onSave={add}>Save {start && end ? hoursBetween(start, end) : 0} hours</SaveButton>
+      </div>
+      <Entries onRemove={(id) => save(logs.filter((log) => log.id !== id))}
+        rows={[...logs].reverse().map((log) => ({ id: log.id, title: shortDay(log.date), when: `${log.start} to ${log.end}`, value: log.duration, unit: 'h' }))} />
+    </>
+  );
+}
+
+function Water({ logs, save }) {
+  const [ml, setMl] = useState(250);
+  const add = () => save([...logs, { id: newId(), date: dayKey(), ml: Number(ml) }]);
+  return (
+    <>
+      <div className="flex flex-col gap-3">
+        <div className="flex gap-2">{[150, 250, 500, 750].map((size) => <Plain key={size} aria-pressed={ml === size} className={`flex-1 px-0! ${ml === size ? 'bg-white! text-black!' : ''}`} onClick={() => setMl(size)}>{size}</Plain>)}</div>
+        <Stepper label="water" unit="ml" step={50} min={50} value={ml} onChange={setMl} />
+        <SaveButton disabled={!(Number(ml) > 0)} onSave={add}>Save water</SaveButton>
+      </div>
+      <Entries onRemove={(id) => save(logs.filter((log) => log.id !== id))}
+        rows={[...logs].reverse().slice(0, 40).map((log) => ({ id: log.id, title: shortDay(log.date), when: savedAt(log).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), value: log.ml, unit: 'ml' }))} />
+    </>
   );
 }

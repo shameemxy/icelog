@@ -1,53 +1,132 @@
 @import "tailwindcss";
+@import "@fontsource-variable/doto/full.css";
+@import "@fontsource-variable/albert-sans/wght.css";
 
 @theme {
-  --font-sans: 'Inter', sans-serif;
-  --font-dot: 'DotGothic16', sans-serif;
+  --font-sans: 'Albert Sans Variable', 'Helvetica Neue', sans-serif;
+  --font-dots: 'Doto Variable', 'Courier New', monospace;
 
-  --color-appBlack: #000000;
-  --color-cardBlack: #0a0a0a;
-  --color-neonPink: #d946ef;
-  --color-neonPurple: #701a75;
-  --color-neonBlue: #1e3a8a;
-  --color-neonOrange: #ea580c;
-  --color-neonRed: #991b1b;
-}
+  --color-ink: #ffffff;
+  --color-mute: #b4b4ba;
+  --color-faint: #86868e;
+  --color-line: #2b2b2f;
+  --color-key: #19191b;
+  --color-key-up: #28282b;
+  --color-signal: #eef35a;
+  --color-sage: #8fb59f;
+  --color-orchid: #cfa0cb;
+  --color-magenta: #cc2e78;
+  --color-plum: #330b2c;
+  --color-cobalt: #3c63d6;
+  --color-ember: #c65a3b;
+  --color-coral: #ff9a86;
 
-@utility bg-dots {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.15) 1.5px, transparent 1.5px);
-  background-size: 14px 14px;
-}
-
-@utility arcs-bg {
-  background-image: 
-    radial-gradient(circle at 30% 100%, transparent 40px, rgba(255,255,255,0.1) 41px, transparent 42px),
-    radial-gradient(circle at 70% 100%, transparent 60px, rgba(255,255,255,0.1) 61px, transparent 62px);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-body {
-  background-color: #111;
+html { background: #000; color-scheme: dark; }
+body { background: #000; color: #fff; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+
+button, a, label, summary, [role='button'] { -webkit-tap-highlight-color: transparent; }
+button:not(:disabled), label:has(input), summary { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--color-signal); outline-offset: 3px; }
+
+/* Round dots, not square ones: the display face has an axis for it. */
+@utility dots {
+  font-family: var(--font-dots);
+  font-variation-settings: 'ROND' 100;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 0.86;
+  font-feature-settings: 'tnum';
 }
 
-/* Custom App Scrollbar */
-::-webkit-scrollbar {
-  width: 4px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 10px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
+@utility press {
+  transition: transform 160ms var(--ease-out), background-color 160ms, color 160ms, opacity 160ms;
+  &:active:not(:disabled) { transform: scale(0.97); }
 }
 
-/* Hide scrollbar entirely for specific clean elements */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
+/* A tile is a dark core with colour at its rim, like light behind frosted glass. */
+.glow { position: relative; isolation: isolate; overflow: hidden; border-radius: 34px; background-color: #000; }
+.glow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.22;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
 }
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+.glow-dusk { background-image: linear-gradient(180deg, #353347 0%, #5b4a5e 42%, #a35c66 82%, #cf7074 100%); }
+.glow-sage { background-image: radial-gradient(118% 108% at 40% 44%, #05060d 34%, #1c2a28 56%, #587a69 80%, #8fb59f 100%); }
+.glow-orchid { background-image: radial-gradient(112% 104% at 42% 44%, #26071f 18%, #7d1a50 46%, #b9337d 66%, #cfa0cb 100%); }
+.glow-cobalt { background-image: radial-gradient(118% 110% at 40% 42%, #04050e 34%, #101c49 56%, #2947a8 80%, #4a72e6 100%); }
+.glow-ember { background-image: radial-gradient(70% 78% at 96% 36%, #3c4bd0 0%, #5a4596 42%, transparent 80%), linear-gradient(160deg, #82341f, #b34f33); }
+.glow-coal { background-image: linear-gradient(180deg, #141416, #0c0c0d); box-shadow: inset 0 0 0 1px var(--color-line); }
+
+/* The large panel: ink text at the pale rim, white text in the dark core. */
+.glow-bloom { background-image: radial-gradient(74% 62% at 50% 45%, #2a0823 0 22%, #7a1449 44%, #cc2e78 66%, #cfa0cb 100%); }
+.glow-dial { background-image: radial-gradient(82% 78% at 50% 46%, #02030a 0 46%, #16211f 62%, #5d8170 84%, #8fb59f 100%); }
+
+/* The blurred room behind the phones in the sign-in screen. */
+.ambient {
+  background:
+    radial-gradient(60% 46% at 104% 2%, #04202c 0 12%, #1f4650 38%, transparent 74%),
+    radial-gradient(70% 60% at 100% 104%, #3a1830 0 14%, #47384a 44%, transparent 76%),
+    radial-gradient(70% 62% at 6% 104%, #57603a 0 12%, #6d6f49 40%, transparent 78%),
+    linear-gradient(160deg, #aaa6a3 0%, #a8a49e 34%, #7d7a62 58%, #4d5a55 82%, #46424c 100%);
+}
+
+/* A range input drawn as a row of hairline ticks with a lime marker. */
+.ticks { position: relative; display: block; height: 56px; }
+.ticks input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.ticks:has(input:focus-visible) { outline: 2px solid var(--color-signal); outline-offset: 6px; border-radius: 12px; }
+
+.field {
+  width: 100%;
+  border-radius: 22px;
+  background: var(--color-key);
+  padding: 15px 20px;
+  font-size: 16px;
+  color: #fff;
+  outline: none;
+  box-shadow: inset 0 0 0 1px transparent;
+  transition: box-shadow 160ms, background-color 160ms;
+}
+.field::placeholder { color: var(--color-faint); }
+.field:focus { box-shadow: inset 0 0 0 1px var(--color-signal); background: #1f1f22; }
+input[type='number'] { appearance: textfield; -moz-appearance: textfield; }
+input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-outer-spin-button { appearance: none; margin: 0; }
+
+dialog.sheet {
+  margin: auto;
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(760px, calc(100dvh - 24px));
+  overflow: auto;
+  border-radius: 38px;
+  background: #0d0d0e;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px var(--color-line);
+}
+dialog.sheet::backdrop { background: rgb(0 0 0 / 0.72); }
+dialog.sheet[open] { animation: sheet-in 240ms var(--ease-out); }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(18px) scale(0.985); } }
+
+/* Plays once, when something was saved. */
+.tick-in { stroke-dasharray: 24; animation: tick-in 320ms var(--ease-out) both; }
+@keyframes tick-in { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+.pop-in { animation: pop-in 240ms var(--ease-out) both; }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.94); } }
+
+/* Runs only while a request is open. */
+.scan-line { animation: scan 1.1s ease-in-out infinite alternate; }
+@keyframes scan { from { transform: translateX(0); } to { transform: translateX(calc(var(--travel) * 1px)); } }
+
+.quiet-scroll { scrollbar-width: thin; scrollbar-color: #3a3a3f transparent; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }

@@ -8,9 +8,12 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js"
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
+    "seed:showcase": "node --env-file-if-exists=.env scripts/seed-showcase.js"
   },
   "dependencies": {
+    "@fontsource-variable/albert-sans": "^6.0.0",
+    "@fontsource-variable/doto": "^6.0.0",
     "@neon/auth": "^0.10.0",
     "@tailwindcss/vite": "^4.3.1",
     "@vercel/functions": "^4.0.8",

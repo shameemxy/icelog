@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, NavLink, Link, Navigate, useLocation } from 'react-router-dom';
 import { authClient } from './auth';
 import { api } from './api';
+import { openLog } from './lib/showcase';
+import { Dial, Note, Plain } from './ui';
 import Auth from './pages/Auth';
 import Onboarding from './pages/Onboarding';
 import Dashboard from './pages/Dashboard';
@@ -11,35 +13,41 @@ import Activities from './pages/Activities';
 import IntelligenceHub from './pages/IntelligenceHub';
 import Profile from './pages/Profile';
 
-// Component to handle active states on the bottom nav
-const BottomNav = () => {
-  const location = useLocation();
-  const path = location.pathname;
+const NAV = [
+  { to: '/', name: 'Today' },
+  { to: '/diet', name: 'Food' },
+  { to: '/workouts', name: 'Train' },
+  { to: '/activities', name: 'Trends' },
+  { to: '/ai', name: 'Coach' },
+];
 
-  const navItems = [
-    { to: '/', icon: <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>, name: 'Home' },
-    { to: '/workouts', icon: <path d="M12 4v16m8-8H4"/>, name: 'Train' },
-    { to: '/diet', icon: <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82zM7 7h.01"/>, name: 'Fuel' },
-    { to: '/activities', icon: <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>, name: 'Data' },
-    { to: '/ai', icon: <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>, name: 'AI' }
-  ];
+const navClass = ({ isActive }) =>
+  `press grid min-h-11 flex-1 place-items-center rounded-full px-3 text-[15px] sm:px-5 ${isActive ? 'bg-white text-black' : 'text-mute hover:text-white'}`;
 
+const Nav = ({ className }) => (
+  <nav aria-label="Main" className={className}>
+    {NAV.map(({ to, name }) => <NavLink key={to} to={to} end className={navClass}>{name}</NavLink>)}
+  </nav>
+);
+
+function Shell({ name, children }) {
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   return (
-    <nav className="absolute bottom-6 left-6 right-6 bg-cardBlack/90 backdrop-blur-xl border border-white/10 rounded-3xl p-2 flex justify-between items-center shadow-2xl z-50">
-      {navItems.map(item => {
-        const isActive = path === item.to;
-        return (
-          <Link key={item.to} to={item.to} className={`flex-1 flex flex-col items-center justify-center py-2 transition-all ${isActive ? 'text-white' : 'text-white/30 hover:text-white/60'}`}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              {item.icon}
-            </svg>
-            <span className="text-[9px] font-bold uppercase tracking-widest mt-1">{item.name}</span>
-          </Link>
-        )
-      })}
-    </nav>
+    <div className="mx-auto flex min-h-dvh max-w-[1400px] flex-col px-3 pb-28 sm:px-6 lg:pb-6">
+      <header className="grid shrink-0 grid-cols-[1fr_auto] items-center py-4 lg:grid-cols-[1fr_auto_1fr]">
+        <Link to="/" className="justify-self-start px-2 text-[26px] font-medium tracking-[-0.045em]">icelog</Link>
+        <Nav className="hidden rounded-full bg-key p-1 lg:flex" />
+        <NavLink to="/profile" aria-label="Your profile"
+          className={({ isActive }) => `press grid size-11 place-items-center justify-self-end rounded-full text-[15px] font-medium ${isActive ? 'bg-white text-black' : 'bg-key text-white hover:bg-key-up'}`}>
+          {name.trim().charAt(0).toUpperCase() || 'Y'}
+        </NavLink>
+      </header>
+      <main className="flex flex-1 flex-col">{children}</main>
+      <Nav className="fixed inset-x-3 bottom-3 z-40 flex rounded-full bg-[#19191bf2] p-1 ring-1 ring-white/12 ring-inset lg:hidden" />
+    </div>
   );
-};
+}
 
 // Who is signed in and whether onboarding is done.
 async function loadAccount() {
@@ -47,7 +55,8 @@ async function loadAccount() {
   if (!data?.user) return { user: null };
   try {
     const { profile } = await api('/api/profile');
-    return { user: data.user, hasProfile: Boolean(profile) };
+    openLog(profile);
+    return { user: data.user, hasProfile: Boolean(profile), name: profile?.full_name ?? '' };
   } catch (error) {
     if (error.status === 401) return { user: null };
     throw error;
@@ -66,55 +75,39 @@ function App() {
   useEffect(() => { refresh(); }, []);
 
   if (loadError) return (
-    <div className="min-h-screen bg-[#111] flex flex-col items-center justify-center gap-6 px-8 text-center text-white">
-      <p className="text-neonOrange text-sm font-medium">{loadError}</p>
-      <button onClick={async () => { await authClient.signOut().catch(() => {}); window.location.href = '/'; }}
-        className="bg-white/10 hover:bg-white/20 font-semibold px-6 py-3 rounded-2xl">Log Out</button>
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-6 px-8 text-center">
+      <Note>{loadError}</Note>
+      <Plain onClick={async () => { await authClient.signOut().catch(() => {}); window.location.href = '/'; }}>Log out</Plain>
     </div>
   );
 
-  if (!account) return <div className="min-h-screen bg-[#111] flex items-center justify-center text-white font-dot text-xl">LOADING SYSTEM...</div>;
+  if (!account) return (
+    <div className="grid min-h-dvh place-items-center px-8">
+      <Dial size={220} label="Opening your log"><span className="text-[15px] text-mute">Opening your log</span></Dial>
+    </div>
+  );
 
-  const { user: session, hasProfile } = account;
+  const { user: session, hasProfile, name } = account;
 
   return (
     <Router>
-      <div className="font-sans antialiased flex justify-center items-center h-[100dvh] sm:min-h-screen sm:p-4 sm:bg-[#111] text-white">
-        <main className="w-full h-full bg-appBlack overflow-hidden relative flex flex-col sm:max-w-[400px] sm:max-h-[850px] sm:h-full sm:rounded-[3rem] sm:border-[6px] sm:border-gray-900 sm:shadow-2xl">
-          
-          {/* Minimal Top Header */}
-          {session && hasProfile && (
-            <header className="flex justify-between items-center p-6 shrink-0 z-10">
-              <h1 className="text-xl font-bold tracking-tight">icelog</h1>
-              <Link to="/profile" className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center hover:bg-white/10 transition-colors">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              </Link>
-            </header>
-          )}
-
-          {/* Dynamic Routing */}
-          <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar relative">
-            {!session ? (
-              <Auth onSignedIn={refresh} />
-            ) : !hasProfile ? (
-              <Routes><Route path="*" element={<Onboarding />} /></Routes>
-            ) : (
-              <>
-                <Routes>
-                  <Route path="/" element={<Dashboard />} />
-                  <Route path="/workouts" element={<RoutineBuilder />} />
-                  <Route path="/diet" element={<Diet />} />
-                  <Route path="/activities" element={<Activities />} />
-                  <Route path="/ai" element={<IntelligenceHub />} />
-                  <Route path="/profile" element={<Profile />} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
-                <BottomNav />
-              </>
-            )}
-          </div>
-        </main>
-      </div>
+      {!session ? (
+        <Auth onSignedIn={refresh} />
+      ) : !hasProfile ? (
+        <Routes><Route path="*" element={<Onboarding />} /></Routes>
+      ) : (
+        <Shell name={name}>
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/workouts" element={<RoutineBuilder />} />
+            <Route path="/diet" element={<Diet />} />
+            <Route path="/activities" element={<Activities />} />
+            <Route path="/ai" element={<IntelligenceHub />} />
+            <Route path="/profile" element={<Profile onRenamed={refresh} />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Shell>
+      )}
     </Router>
   );
 }

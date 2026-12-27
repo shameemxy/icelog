@@ -16,11 +16,11 @@ export default defineConfig({
       workbox: { navigateFallbackDenylist: [/^\/api\//] },
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
       manifest: {
-        name: 'icelog Intelligence',
+        name: 'icelog',
         short_name: 'icelog',
-        description: 'Fitness Intelligence System',
+        description: 'Food, water, sleep and training on one dial',
         theme_color: '#000000',
-        background_color: '#111111',
+        background_color: '#000000',
         display: 'standalone',
         orientation: 'portrait',
         icons: [

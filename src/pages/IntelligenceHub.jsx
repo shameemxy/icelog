@@ -1,161 +1,133 @@
 import { useState, useRef, useEffect } from 'react';
 import { api } from '../api';
+import { Icon, Note, Plain } from '../ui';
+import { GOALS, KEYS, dayKey, lastDays, mean, number, onDay, read, sum } from '../lib/log';
+
+const ASK = ['Am I eating enough protein?', 'How did I sleep this week?', 'What should I eat for dinner tonight?', 'Is my weight moving the right way?'];
+const RANGES = [['week', 'Last 7 days', 7], ['month', 'Last 30 days', 30], ['all', 'Everything', 36500]];
 
 export default function IntelligenceHub() {
-  const [messages, setMessages] = useState([
-    { role: 'ai', text: 'System Online. Real-time telemetry linked. State your objective.' }
-  ]);
+  const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const [showExportMenu, setShowExportMenu] = useState(false);
-  const chatEndRef = useRef(null);
   const [notConfigured, setNotConfigured] = useState(false);
+  const [exported, setExported] = useState('');
+  const chatEnd = useRef(null);
 
   useEffect(() => {
     api('/api/ai').then((data) => setNotConfigured(!data.configured)).catch(() => {});
   }, []);
 
-  // Auto-scroll chat
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messages.length) chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [messages, isTyping]);
 
-  // --- DATA COMPILATION FOR GEMINI CONTEXT ---
-  const compileUserContext = () => {
-    const recent = (key) => JSON.parse(localStorage.getItem(key) || '[]').slice(-30);
-    return {
-      diet: recent('icelog_diet_history'),
-      workouts: recent('icelog_exercises'),
-      weight: recent('icelog_weight_history'),
-      sleep: recent('icelog_sleep_history')
-    };
-  };
-
-  const handleSend = async () => {
-    if (!input.trim()) return;
-    
-    const userMessage = { role: 'user', text: input };
-    setMessages(prev => [...prev, userMessage]);
+  const send = async (text) => {
+    const question = text.trim();
+    if (!question || isTyping) return;
+    setMessages((old) => [...old, { role: 'user', text: question }]);
     setInput('');
     setIsTyping(true);
-
     try {
       const data = await api('/api/ai', {
         method: 'POST',
-        body: { task: 'chat', message: userMessage.text, context: compileUserContext() }
+        body: {
+          task: 'chat',
+          message: question,
+          context: {
+            diet: read(KEYS.meals, []).slice(-30),
+            workouts: read(KEYS.exercises, []).slice(-30),
+            weight: read(KEYS.weight, []).slice(0, 30),
+            sleep: read(KEYS.sleep, []).slice(-30),
+          },
+        },
       });
-      setMessages(prev => [...prev, { role: 'ai', text: data.text }]);
+      setMessages((old) => [...old, { role: 'ai', text: data.text }]);
     } catch (error) {
-      setMessages(prev => [...prev, { role: 'ai', text: error.message }]);
+      setMessages((old) => [...old, { role: 'error', text: error.message }]);
     }
-
     setIsTyping(false);
   };
 
-  // --- EXPORT LOGIC ---
-  const filterDataByDate = (dataArray, daysBack) => {
-    const limitDate = new Date();
-    limitDate.setDate(limitDate.getDate() - daysBack);
-    return dataArray.filter(item => new Date(item.date) >= limitDate);
-  };
-
-  const executeExport = (rangeType) => {
-    let daysBack = 36500; // All Time default
-    if (rangeType === 'week') daysBack = 7;
-    if (rangeType === 'month') daysBack = 30;
-
-    const diet = JSON.parse(localStorage.getItem('icelog_diet_history') || '[]');
-    const weight = JSON.parse(localStorage.getItem('icelog_weight_history') || '[]');
-    const sleep = JSON.parse(localStorage.getItem('icelog_sleep_history') || '[]');
-    const activity = JSON.parse(localStorage.getItem('icelog_activity_history') || '[]');
-
-    const exportData = {
-      diet: filterDataByDate(diet, daysBack),
-      weight: filterDataByDate(weight, daysBack),
-      sleep: filterDataByDate(sleep, daysBack),
-      activity: filterDataByDate(activity, daysBack),
-      generatedAt: new Date().toISOString()
+  const exportLog = (name, days) => {
+    const limit = new Date();
+    limit.setDate(limit.getDate() - days);
+    const pick = (key) => read(key, []).filter((entry) => new Date(entry.date) >= limit);
+    const data = {
+      diet: pick(KEYS.meals), water: pick(KEYS.water), weight: pick(KEYS.weight), sleep: pick(KEYS.sleep), activity: pick(KEYS.movement),
+      generatedAt: new Date().toISOString(),
     };
-
-    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `icelog_telemetry_${rangeType}.json`;
-    a.click();
-    setShowExportMenu(false);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    link.download = `icelog_${name}_${dayKey()}.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+    setExported(name);
   };
+
+  const meals = read(KEYS.meals, []);
+  const week = lastDays(8).slice(0, 7);
+  const facts = [
+    ['Calories', number(mean(week.map((key) => sum(onDay(meals, key), 'calories')))), 'kcal'],
+    ['Protein', number(mean(week.map((key) => sum(onDay(meals, key), 'protein')))), `of ${read(KEYS.proteinGoal, GOALS.protein)} g`],
+    ['Sleep', mean(week.map((key) => sum(onDay(read(KEYS.sleep, []), key), 'duration'))).toFixed(1), 'h'],
+    ['Weight', read(KEYS.weight, [])[0]?.value ?? '--', 'kg'],
+  ];
 
   return (
-    <div className="flex flex-col h-full px-4 py-6 relative pb-32">
-      
-      {/* Header & Export Options */}
-      <div className="flex justify-between items-center mb-6 px-2 relative">
-        <h2 className="text-3xl font-medium tracking-tight text-white">Intelligence</h2>
-        <div className="relative">
-          <button 
-            onClick={() => setShowExportMenu(!showExportMenu)}
-            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition-colors flex items-center gap-2 uppercase tracking-widest"
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
-            Export
-          </button>
-          
-          {showExportMenu && (
-            <div className="absolute top-10 right-0 w-48 bg-cardBlack border border-white/20 rounded-xl shadow-2xl z-50 overflow-hidden flex flex-col">
-              <button onClick={() => executeExport('week')} className="px-4 py-3 text-left text-xs font-bold text-white/80 hover:bg-white/10 hover:text-white transition-colors border-b border-white/10 uppercase tracking-widest">Last 7 Days</button>
-              <button onClick={() => executeExport('month')} className="px-4 py-3 text-left text-xs font-bold text-white/80 hover:bg-white/10 hover:text-white transition-colors border-b border-white/10 uppercase tracking-widest">Last 30 Days</button>
-              <button onClick={() => executeExport('all')} className="px-4 py-3 text-left text-xs font-bold text-neonBlue hover:bg-neonBlue/10 transition-colors uppercase tracking-widest">All Time</button>
+    <div className="grid flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] lg:gap-8">
+      <aside className="flex flex-col gap-6">
+        <h1 className="px-2 pt-1 text-[40px] leading-none tracking-[-0.045em]">Coach</h1>
+        <section aria-label="What the coach can see" className="glow glow-ember p-6">
+          <h2 className="text-[17px]">What it can see: your last week</h2>
+          <dl className="mt-6 grid grid-cols-2 gap-x-4 gap-y-6">
+            {facts.map(([name, value, unit]) => (
+              <div key={name}><dt className="text-[15px] text-white/90">{name}</dt><dd className="mt-2"><span className="dots text-[40px]">{value}</span> <span className="text-[15px]">{unit}</span></dd></div>
+            ))}
+          </dl>
+        </section>
+        <section aria-label="Export" className="hidden px-2 lg:block">
+          <h2 className="text-[17px]">Download your log</h2>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {RANGES.map(([name, label, days]) => (
+              <Plain key={name} onClick={() => exportLog(name, days)} className="inline-flex items-center gap-2"><Icon key={String(exported === name)} name={exported === name ? 'check' : 'down'} size={16} />{label}</Plain>
+            ))}
+          </div>
+        </section>
+      </aside>
+
+      <section aria-label="Conversation" className="flex min-h-[460px] flex-col lg:max-h-[calc(100dvh-116px)]">
+        {notConfigured && <Note className="mb-3">The coach is not set up on this server yet.</Note>}
+        <div className="quiet-scroll flex flex-1 flex-col gap-3 overflow-y-auto pr-1" aria-live="polite">
+          {messages.length === 0 && (
+            <div className="my-auto max-w-xl py-6">
+              <p className="text-[30px] leading-tight tracking-[-0.035em]">Ask about your food, sleep or training. It answers from what you logged.</p>
+              <div className="mt-6 flex flex-col items-start gap-2">
+                {ASK.map((question) => <Plain key={question} onClick={() => send(question)}>{question}</Plain>)}
+              </div>
             </div>
           )}
+          {messages.map((message, i) => (
+            <p key={i} className={`pop-in max-w-[84%] px-5 py-4 text-[16px] leading-relaxed whitespace-pre-line ${message.role === 'user'
+              ? 'self-end rounded-[28px] rounded-br-lg bg-white text-black'
+              : `self-start rounded-[28px] rounded-bl-lg bg-key ${message.role === 'error' ? 'text-coral' : ''}`}`}>{message.text}</p>
+          ))}
+          {isTyping && (
+            <div className="self-start rounded-[28px] rounded-bl-lg bg-key px-5 py-4" role="status">
+              <span className="text-[15px] text-mute">Reading your log</span>
+              <span className="relative mt-3 block h-5 w-[140px]" aria-hidden="true">
+                {Array.from({ length: 15 }, (_, i) => <span key={i} className="absolute bottom-0 h-3 w-px bg-white/45" style={{ left: i * 10 }} />)}
+                <span className="scan-line absolute top-0 left-0 h-5 w-0.5 bg-signal" style={{ '--travel': 139 }} />
+              </span>
+            </div>
+          )}
+          <div ref={chatEnd} />
         </div>
-      </div>
-
-      {notConfigured && (
-        <p className="text-neonOrange text-sm text-center mb-4 px-2 font-medium">AI is not configured on this server yet.</p>
-      )}
-
-      {/* Chat Area */}
-      <div className="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-4 px-2">
-        {messages.map((msg, i) => (
-          <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`p-4 rounded-[1.5rem] max-w-[85%] text-sm leading-relaxed ${
-              msg.role === 'user' 
-                ? 'bg-white text-black font-medium rounded-br-sm shadow-lg' 
-                : 'bg-cardBlack border border-white/10 text-white/90 rounded-bl-sm'
-            }`}>
-              {msg.text}
-            </div>
-          </div>
-        ))}
-        {isTyping && (
-          <div className="flex justify-start">
-            <div className="p-4 rounded-[1.5rem] bg-cardBlack border border-white/10 text-neonPurple/70 font-dot text-sm uppercase tracking-widest rounded-bl-sm animate-pulse">
-              ANALYZING TELEMETRY...
-            </div>
-          </div>
-        )}
-        <div ref={chatEndRef} />
-      </div>
-
-      {/* Input Area */}
-      <div className="mt-4 flex gap-2 shrink-0 z-10 px-2">
-        <input 
-          type="text" 
-          placeholder="Query AI..." 
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-          className="flex-1 bg-black/60 border border-white/10 rounded-2xl px-5 py-4 text-white placeholder-white/30 outline-none focus:border-white transition-colors shadow-lg"
-        />
-        <button 
-          onClick={handleSend}
-          disabled={!input.trim() || isTyping}
-          className="w-14 bg-white text-black rounded-2xl flex items-center justify-center hover:bg-white/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-        </button>
-      </div>
+        <form onSubmit={(event) => { event.preventDefault(); send(input); }} className="mt-4 flex items-center gap-2 rounded-full bg-key p-1.5 focus-within:ring-1 focus-within:ring-signal">
+          <input aria-label="Your question" maxLength={1000} placeholder="Ask the coach" value={input} onChange={(e) => setInput(e.target.value)} className="min-w-0 flex-1 bg-transparent px-5 text-[16px] outline-none placeholder:text-mute" />
+          <button type="submit" aria-label="Send" disabled={!input.trim() || isTyping} className="press grid size-12 place-items-center rounded-full bg-white text-black disabled:opacity-35"><Icon name="send" size={20} /></button>
+        </form>
+      </section>
     </div>
   );
 }

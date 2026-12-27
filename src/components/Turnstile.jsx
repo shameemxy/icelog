@@ -31,5 +31,5 @@ export default function Turnstile({ siteKey, onToken }) {
     };
   }, [siteKey, onToken]);
 
-  return <div ref={box} className="flex justify-center" />;
+  return <div ref={box} className="flex min-h-[65px] justify-center" />;
 }
